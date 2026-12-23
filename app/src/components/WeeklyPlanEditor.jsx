@@ -8,12 +8,14 @@ import { useToast } from '../toastContext'
 
 const BLOOMS_LABELS = { 1: 'Remembering', 2: 'Understanding', 3: 'Applying', 4: 'Analyzing', 5: 'Evaluating', 6: 'Creating' }
 
-export default function WeeklyPlanEditor({ courseId, defaultGradeLevel, existingPlan, userId, isAuditor, readOnly, onBack }) {
+export default function WeeklyPlanEditor({ courseId, defaultGradeLevel, existingPlan, duplicatePlan, userId, isAuditor, readOnly, onBack }) {
   const toast = useToast()
   const [plan, setPlan] = useState(existingPlan)
   const [periods, setPeriods] = useState([])
   const [loading, setLoading] = useState(!!existingPlan)
   const [editingPeriod, setEditingPeriod] = useState(null)
+  const [editingHeader, setEditingHeader] = useState(false)
+  const [loadError, setLoadError] = useState(null)
   const [reloadTick, setReloadTick] = useState(0)
 
   const planId = plan?.id
@@ -27,9 +29,10 @@ export default function WeeklyPlanEditor({ courseId, defaultGradeLevel, existing
       .select('*')
       .eq('weekly_plan_id', planId)
       .order('lesson_date', { ascending: true })
-      .then(({ data }) => {
+      .then(({ data, error }) => {
         if (cancelled) return
-        setPeriods(data ?? [])
+        if (error) setLoadError(error.message)
+        else { setPeriods(data); setLoadError(null) }
         setLoading(false)
       })
     return () => { cancelled = true }
@@ -45,11 +48,12 @@ export default function WeeklyPlanEditor({ courseId, defaultGradeLevel, existing
   if (!plan) {
     return (
       <div className="card">
-        <h3>New Weekly Plan</h3>
+        <h3>{duplicatePlan ? 'Duplicate Weekly Plan' : 'New Weekly Plan'}</h3>
         <WeeklyPlanHeaderForm
           courseId={courseId}
           defaultGradeLevel={defaultGradeLevel}
           userId={userId}
+          duplicate={duplicatePlan}
           onSaved={(saved) => setPlan(saved)}
           onCancel={onBack}
         />
@@ -57,13 +61,33 @@ export default function WeeklyPlanEditor({ courseId, defaultGradeLevel, existing
     )
   }
 
+  if (editingHeader) {
+    return (
+      <div className="card">
+        <h3>Edit Weekly Plan</h3>
+        <WeeklyPlanHeaderForm courseId={courseId} defaultGradeLevel={defaultGradeLevel}
+          existing={plan} userId={userId} onSaved={saved => { setPlan(saved); setEditingHeader(false) }}
+          onCancel={() => setEditingHeader(false)} />
+      </div>
+    )
+  }
+
+  async function deletePlan() {
+    if (!window.confirm('Permanently delete this weekly plan and all its class periods? This cannot be undone.')) return
+    const { error } = await supabase.from('weekly_plans').delete().eq('id', plan.id).select('id').single()
+    if (error) { toast(error.message, 'error'); return }
+    toast('Weekly plan deleted')
+    onBack()
+  }
+
   if (editingPeriod) {
     return (
       <div className="card">
-        <h3>{editingPeriod === 'new' ? 'Add' : 'Edit'} Class Period</h3>
+        <h3>{editingPeriod === 'new' ? 'Add' : editingPeriod.duplicate ? 'Duplicate' : 'Edit'} Class Period</h3>
         <LessonPeriodForm
           weeklyPlanId={plan.id}
-          existing={editingPeriod === 'new' ? null : editingPeriod}
+          existing={editingPeriod === 'new' || editingPeriod.duplicate ? null : editingPeriod}
+          initialPeriod={editingPeriod.duplicate ?? null}
           onSaved={() => { setEditingPeriod(null); reloadPeriods() }}
           onCancel={() => setEditingPeriod(null)}
         />
@@ -82,14 +106,25 @@ export default function WeeklyPlanEditor({ courseId, defaultGradeLevel, existing
         <div className="plan-row-actions">
           <PlanDownloadButtons planId={plan.id} isAuditor={isAuditor} />
           {!readOnly && (
-            <button className="btn btn-primary btn-sm" onClick={() => setEditingPeriod('new')}>+ Add class period</button>
+            <>
+              <button className="btn btn-ghost btn-sm" onClick={() => setEditingHeader(true)}>Edit week details</button>
+              <button className="btn btn-danger btn-sm" onClick={deletePlan}>Delete week</button>
+              <button className="btn btn-primary btn-sm" onClick={() => setEditingPeriod('new')}>+ Add class period</button>
+            </>
           )}
         </div>
       </div>
 
       {readOnly && <div className="readonly-banner">You have read-only access to this plan.</div>}
 
-      {loading ? <p className="muted">Loading…</p> : (
+      <div className="card">
+        <h3>Lesson plan attachments</h3>
+        <p className="muted">Google Drive uploads are not yet available. The integration must be implemented and configured first.</p>
+        <button type="button" className="btn btn-ghost btn-sm" disabled>Upload files</button>
+      </div>
+
+      {loadError && <p className="error">{loadError}</p>}
+      {loading ? <p className="muted">Loading…</p> : !loadError && (
         <>
           {periods.map(p => (
             <div key={p.id} className="period-card">
@@ -98,6 +133,7 @@ export default function WeeklyPlanEditor({ courseId, defaultGradeLevel, existing
                 {!readOnly && (
                   <div>
                     <button onClick={() => setEditingPeriod(p)} className="btn btn-ghost btn-sm">Edit</button>
+                    <button onClick={() => setEditingPeriod({ duplicate: p })} className="btn btn-ghost btn-sm">Duplicate</button>
                     <button onClick={() => handleDeletePeriod(p.id)} className="btn btn-danger btn-sm">Delete</button>
                   </div>
                 )}

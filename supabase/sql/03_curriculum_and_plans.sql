@@ -60,7 +60,7 @@ $$;
 
 -- ------------------------------------------------------ working copy (autosave)
 -- One private draft per user per course. Autosave only touches this table.
-create table public.curriculum_working_copies (
+create table if not exists public.curriculum_working_copies (
   user_id    uuid not null references public.profiles(id) on delete cascade,
   course_id  uuid not null references public.courses(id) on delete cascade,
   content    jsonb not null default '{}'::jsonb,
@@ -226,6 +226,7 @@ begin new.updated_at := now(); return new; end $$;
 
 create trigger weekly_plans_touch before update on public.weekly_plans
   for each row execute function public.touch_updated_at();
+drop trigger if exists working_copies_touch on public.curriculum_working_copies;
 create trigger working_copies_touch before update on public.curriculum_working_copies
   for each row execute function public.touch_updated_at();
 

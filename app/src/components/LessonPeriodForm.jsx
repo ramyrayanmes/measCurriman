@@ -13,19 +13,21 @@ const BLOOMS = [
   { value: 6, label: 'Creating' },
 ]
 
-export default function LessonPeriodForm({ weeklyPlanId, existing, onSaved, onCancel }) {
+export default function LessonPeriodForm({ weeklyPlanId, existing, initialPeriod, onSaved, onCancel }) {
   const toast = useToast()
-  const [classSection, setClassSection] = useState(existing?.class_section ?? '')
-  const [lessonDate, setLessonDate] = useState(existing?.lesson_date ?? '')
-  const [learningObjectives, setLearningObjectives] = useState(existing?.learning_objectives ?? '')
-  const [description, setDescription] = useState(existing?.description_of_lesson ?? '')
-  const [bookPages, setBookPages] = useState(existing?.book_pages ?? '')
-  const [bloomsLevels, setBloomsLevels] = useState(existing?.blooms_levels ?? [])
-  const [materials, setMaterials] = useState(existing?.materials_resources ?? '')
-  const [differentiation, setDifferentiation] = useState(existing?.differentiation ?? '')
+  const source = existing ?? initialPeriod
+  const [classSection, setClassSection] = useState(source?.class_section ?? '')
+  const [lessonDate, setLessonDate] = useState(source?.lesson_date ?? '')
+  const [learningObjectives, setLearningObjectives] = useState(source?.learning_objectives ?? '')
+  const [description, setDescription] = useState(source?.description_of_lesson ?? '')
+  const [bookPages, setBookPages] = useState(source?.book_pages ?? '')
+  const [bloomsLevels, setBloomsLevels] = useState(source?.blooms_levels ?? [])
+  const [materials, setMaterials] = useState(source?.materials_resources ?? '')
+  const [differentiation, setDifferentiation] = useState(source?.differentiation ?? '')
   const [reflection, setReflection] = useState(existing?.reflection ?? '')
-  const [classwork, setClasswork] = useState(existing?.classwork ?? '')
-  const [homework, setHomework] = useState(existing?.homework ?? '')
+  const [classwork, setClasswork] = useState(source?.classwork ?? '')
+  const [homework, setHomework] = useState(source?.homework ?? '')
+  const [includeReflection, setIncludeReflection] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
 
@@ -127,6 +129,7 @@ export default function LessonPeriodForm({ weeklyPlanId, existing, onSaved, onCa
         Reflection
         <textarea rows={2} value={reflection} onChange={e => setReflection(e.target.value)} />
       </label>
+      {initialPeriod && <label className="checkbox-pill"><input type="checkbox" checked={includeReflection} onChange={e => { setIncludeReflection(e.target.checked); setReflection(e.target.checked ? initialPeriod.reflection ?? '' : '') }} /> Include original reflection</label>}
       <label>
         Classwork
         <textarea rows={2} value={classwork} onChange={e => setClasswork(e.target.value)} />

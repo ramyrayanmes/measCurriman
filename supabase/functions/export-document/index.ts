@@ -243,6 +243,10 @@ async function logAndNotify(args: {
   if (logError) console.error("downloads_log insert failed:", logError);
 
   try {
+    const { data: settings, error: settingsError } = await adminClient.from("notification_settings")
+      .select("automatic_enabled").eq("id", true).single();
+    if (settingsError) throw settingsError;
+    if (!settings.automatic_enabled) return;
     const timestamp = new Date().toLocaleString("en-GB", {
       timeZone: "Africa/Cairo",
       dateStyle: "full",

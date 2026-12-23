@@ -100,6 +100,7 @@ Deno.serve(async (req) => {
       // delete_user: refuse when the person authored records that must be kept.
       const checks: [string, string, string][] = [
         ["curriculum_versions", "author_id", "saved curriculum versions"],
+        ["curriculum_versions", "created_by_admin", "curriculum versions saved for teachers"],
         ["official_versions", "set_by", "official-version changes"],
         ["version_comments", "author_id", "version comments"],
         ["weekly_plans", "teacher_id", "weekly plans"],

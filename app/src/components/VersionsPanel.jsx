@@ -6,7 +6,7 @@ import { SECTION_LABELS, compareContents } from '../curriculumDiff'
 import PlanDownloadButtons from './PlanDownloadButtons'
 import { fetchAll } from '../supabasePagination'
 
-export default function VersionsPanel({ course, userId, isAdmin, isAuditor, reviewer, canEdit, onView, onUse }) {
+export default function VersionsPanel({ course, userId, isAdmin, isAuditor, reviewer, canDecideReview, canEdit, onView, onUse }) {
   const toast = useToast()
   const [data, setData] = useState({ loading: true, versions: [], officialId: null })
   const [reloadTick, setReloadTick] = useState(0)
@@ -19,7 +19,7 @@ export default function VersionsPanel({ course, userId, isAdmin, isAuditor, revi
     let cancelled = false
     Promise.all([
       fetchAll(() => supabase.from('curriculum_versions')
-        .select('id, version_number, name, content, author_id, change_note, change_summary, created_at, profiles:author_id(full_name)')
+        .select('id, version_number, name, content, author_id, created_by_admin, change_note, change_summary, created_at, profiles:author_id(full_name), admin:created_by_admin(full_name)')
         .eq('course_id', course.id)
         .order('version_number', { ascending: false })),
       supabase.from('official_versions').select('version_id').eq('course_id', course.id).maybeSingle(),
@@ -146,6 +146,7 @@ export default function VersionsPanel({ course, userId, isAdmin, isAuditor, revi
                 {review && <span className="chip">Review: {review.status}{review.migrated ? ' (imported)' : ''}</span>}
                 <div className="muted">
                   {v.profiles?.full_name ?? 'Unknown'} • {new Date(v.created_at).toLocaleString()}
+                  {v.created_by_admin && ` • Saved by admin ${v.admin?.full_name || 'Unknown'}`}
                 </div>
               </div>
               <div className="tbl-actions">
@@ -154,18 +155,18 @@ export default function VersionsPanel({ course, userId, isAdmin, isAuditor, revi
                 {canEdit && !course.archived_at && (
                   <button className="btn btn-ghost btn-sm" onClick={() => onUse(v)}>Use as my working copy</button>
                 )}
-                {mine && canEdit && !course.archived_at && (!review || review.status === 'returned') && (
+                {(mine || isAdmin) && canEdit && !course.archived_at && (!review || review.status === 'returned') && (
                   <button className="btn btn-ghost btn-sm" onClick={() => submitReview(v)}>
                     {review ? 'Resubmit for review' : 'Submit for review'}
                   </button>
                 )}
-                {reviewer && review?.status === 'pending' && !course.archived_at && (
+                {canDecideReview && review?.status === 'pending' && !course.archived_at && (
                   <>
                     <button className="btn btn-primary btn-sm" onClick={() => decideReview(v, 'approved')}>Approve review</button>
                     <button className="btn btn-ghost btn-sm" onClick={() => decideReview(v, 'returned')}>Return for changes</button>
                   </>
                 )}
-                {reviewer && !isOfficial && !course.archived_at && (
+                {isAdmin && review?.status === 'approved' && !isOfficial && !course.archived_at && (
                   <button className="btn btn-primary btn-sm" onClick={() => setOfficial(v)}>★ Set as Official</button>
                 )}
                 {mine && <button className="btn btn-ghost btn-sm" onClick={() => editNote(v)}>Edit note</button>}

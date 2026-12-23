@@ -52,6 +52,12 @@ Deno.serve(async (req) => {
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
     );
+    const { data: settings, error: settingsError } = await admin.from("notification_settings")
+      .select("automatic_enabled").eq("id", true).single();
+    if (settingsError) throw settingsError;
+    if (!settings.automatic_enabled) {
+      return new Response(JSON.stringify({ skipped: "automatic notifications paused" }), { status: 200 });
+    }
 
     const { data: recipient } = await admin
       .from("profiles").select("email, full_name, active").eq("id", n.recipient_id).single();
@@ -75,16 +81,19 @@ Deno.serve(async (req) => {
     if (n.related_table === "curriculum_versions" && n.related_id) {
       const { data: v } = await admin
         .from("curriculum_versions")
-        .select("name, version_number, change_note, change_summary, created_at, author:profiles!curriculum_versions_author_id_fkey(full_name, email)")
+        .select("name, version_number, change_note, change_summary, created_at, author:profiles!curriculum_versions_author_id_fkey(full_name, email), administrator:profiles!curriculum_versions_created_by_admin_fkey(full_name, email)")
         .eq("id", n.related_id).single();
       if (v) {
         lines.push(`Version: #${v.version_number} "${v.name}"`);
-        lines.push(`Saved by: ${v.author?.full_name || v.author?.email || "unknown"}`);
+        const owner = v.author?.full_name || v.author?.email || "unknown";
+        const savedBy = v.administrator?.full_name || v.administrator?.email || owner;
+        lines.push(`Saved by: ${savedBy}`);
+        if (v.administrator) lines.push(`Working copy owner: ${owner}`);
         if (n.type === "new_version") {
           const changed = (v.change_summary ?? []).map((k: string) =>
             k === "first version" ? "first version" : (SECTION_LABELS[k] ?? k));
           lines.push(`Sections changed: ${changed.length ? changed.join(", ") : "none"}`);
-          if (v.change_note) lines.push(`Note from author: ${v.change_note}`);
+          if (v.change_note) lines.push(`Version note: ${v.change_note}`);
         }
       }
     }

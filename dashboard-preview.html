@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CurriMan — Reports dashboard (preview)</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--ink:#0f1923;--ink2:#2d3f50;--muted:#6b7f8f;--line:#dde3ea;--bg:#f4f6f9;--card:#fff;--accent:#1a56db;--tint:#eff5ff;--ok:#0e9f6e;--okbg:#d6f2e6;--late:#b45309;--latebg:#fde8bd;--bad:#e02424;--badbg:#fbd9d9;--empty:#e4e9f0}
+@media(prefers-color-scheme:dark){:root{--ink:#e8eef4;--ink2:#c3cfda;--muted:#8da0b0;--line:#2a3948;--bg:#0b131b;--card:#121e29;--accent:#6c9fff;--tint:#16263a;--ok:#34d399;--okbg:#0f3a2b;--late:#fbbf24;--latebg:#4a3510;--bad:#f87171;--badbg:#4a1b1b;--empty:#1f2c39}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 Outfit,system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+h2,h3,h4{font-family:'Cormorant Garamond',Georgia,serif;margin:0;font-weight:600;line-height:1.15}
+h2{font-size:1.9rem}h3{font-size:1.4rem}h4{font-size:1.1rem}
+button,select,input{font:inherit}
+button{cursor:pointer}
+.hdr{background:#0f1923;color:#fff;display:flex;align-items:center;gap:26px;padding:0 24px;height:62px;position:sticky;top:0;z-index:5}
+.brand{font:600 1.6rem 'Cormorant Garamond',serif}.brand b{color:#6c9fff;font-weight:700}.brand small{font:400 .65rem Outfit;opacity:.7;margin-left:6px}
+.nav{display:flex;gap:4px;flex:1}.nav span{padding:8px 14px;border-radius:7px;font-size:.86rem;color:rgba(255,255,255,.62)}.nav .on{background:rgba(255,255,255,.12);color:#fff}
+.seg{display:flex;border:1px solid rgba(255,255,255,.25);border-radius:8px;overflow:hidden}
+.seg button{background:none;border:0;color:rgba(255,255,255,.7);padding:6px 12px;font-size:.8rem}
+.seg .on{background:#fff;color:#0f1923;font-weight:600}
+.note{background:var(--tint);color:var(--ink2);font-size:.82rem;padding:8px 24px;border-bottom:1px solid var(--line)}
+main{max-width:1180px;margin:0 auto;padding:28px 24px 70px}
+.top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:6px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:14px 0 18px}
+.tabs button{background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:9px 16px;color:var(--muted);font-weight:500}
+.tabs .on{color:var(--accent);border-color:var(--accent);font-weight:600}
+.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:20px}
+.filters label{font-size:.78rem;color:var(--muted);display:flex;flex-direction:column;gap:3px}
+.filters select,.filters input{border:1px solid var(--line);border-radius:7px;padding:7px 10px;background:var(--card);color:var(--ink);min-width:150px}
+.filters .fixed{padding:7px 10px;border:1px dashed var(--line);border-radius:7px;color:var(--ink2);background:var(--card);min-width:150px}
+.scope{margin-left:auto;font-size:.85rem;color:var(--muted)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px 24px;margin-bottom:20px}
+.panel>header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:14px}
+.panel>header p{margin:0;color:var(--muted);font-size:.85rem}
+.attn{display:grid;grid-template-columns:repeat(4,1fr);padding:0}
+.attn>div{padding:20px 22px;border-left:1px solid var(--line)}.attn>div:first-child{border-left:0}
+.attn .n{font:600 2.6rem/1 'Cormorant Garamond',serif}
+.attn .l{font-weight:500;margin-top:6px}.attn .s{color:var(--muted);font-size:.82rem;min-height:2.6em}
+.attn a{display:inline-block;margin-top:8px;color:var(--accent);font-size:.84rem;font-weight:500;text-decoration:none;border-bottom:1px solid currentColor}
+.bad{color:var(--bad)}.warn{color:var(--late)}.good{color:var(--ok)}
+.kpi{display:grid;grid-template-columns:260px 1fr;gap:34px;align-items:center;margin-bottom:22px}
+.big{font:600 4.4rem/1 'Cormorant Garamond',serif}
+.bar{height:8px;background:var(--empty);border-radius:6px;position:relative;margin:10px 0 6px}
+.bar i{display:block;height:100%;border-radius:6px;background:var(--ok)}
+.bar u{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink)}
+.trend{display:flex;align-items:flex-end;gap:10px;height:112px;border-bottom:1px solid var(--line);position:relative;padding-top:6px}
+.trend .t{position:absolute;left:0;right:0;border-top:1px dashed var(--muted);font-size:.7rem;color:var(--muted)}
+.trend .c{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;font-size:.72rem;color:var(--muted)}
+.trend .c i{width:100%;max-width:38px;border-radius:5px 5px 0 0;background:var(--accent);opacity:.35}
+.trend .c.sel i{opacity:1}
+.lab{display:flex;gap:10px;font-size:.72rem;color:var(--muted);margin-top:5px}.lab span{flex:1;text-align:center}
+table{width:100%;border-collapse:collapse;font-size:.86rem}
+th{font-weight:500;color:var(--muted);text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);font-size:.78rem}
+td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+td.g,th.g{text-align:center;padding:3px}
+.cell{display:inline-flex;width:34px;height:26px;align-items:center;justify-content:center;border-radius:6px;font-weight:600;font-size:.8rem}
+.ok{background:var(--okbg);color:var(--ok)}.late{background:var(--latebg);color:var(--late)}.miss{background:var(--badbg);color:var(--bad)}
+th.cur{color:var(--accent);font-weight:600}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:.78rem;color:var(--muted);margin-top:12px}.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:14px;height:14px;border-radius:4px;display:inline-block}
+.health{display:grid;grid-template-columns:1fr 280px;gap:30px}
+.cov{border-collapse:separate;border-spacing:3px;font-size:.72rem}
+.cov th{padding:0 0 3px;text-align:center;border:0;font-weight:400}.cov td{border:0;padding:0}
+.cov td.r{text-align:right;padding-right:8px;color:var(--ink2);white-space:nowrap;font-size:.76rem}
+.cov .q{display:block;width:22px;height:20px;border-radius:4px}
+.a{background:var(--ok)}.w{background:#f59e0b}.e{background:var(--empty)}.q.st{box-shadow:inset 0 0 0 2px var(--ink)}
+.stack{display:flex;height:12px;border-radius:7px;overflow:hidden;margin:8px 0 14px}.stack i{display:block}
+.side h4{margin:16px 0 6px}.side p{margin:0 0 4px;font-size:.86rem}.side .m{color:var(--muted);font-size:.82rem}
+.pipe{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-bottom:18px}
+.pipe .n{font:600 2.2rem/1 'Cormorant Garamond',serif}
+.pipe2{display:grid;grid-template-columns:1fr 300px;gap:30px}
+.btn{border:1px solid var(--line);background:none;color:var(--ink2);border-radius:7px;padding:4px 11px;font-size:.78rem}
+.btn.p{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.big2{padding:8px 16px;font-size:.86rem}
+tr.done td{opacity:.45}
+.hb{display:flex;align-items:center;gap:10px;margin:7px 0;font-size:.84rem}.hb span:first-child{width:96px;color:var(--ink2)}
+.hb i{display:block;height:10px;border-radius:5px;background:var(--accent)}.hb b{font-weight:500;color:var(--muted);font-size:.78rem}
+.hide{display:none}
+.rep p{color:var(--muted);margin:4px 0 14px}.rep .row{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:18px}
+@media(max-width:900px){.attn{grid-template-columns:1fr 1fr}.attn>div:nth-child(3){border-left:0}.kpi,.health,.pipe2{grid-template-columns:1fr}.nav{display:none}.hdr{gap:12px}.scope{margin-left:0;width:100%}}
+</style>
+</head>
+<body>
+<div class="hdr">
+  <span class="brand"><b>Curri</b>Man<small>v5.0.0</small></span>
+  <div class="nav"><span>Curricula</span><span>Departments</span><span>Users</span><span class="on">Reports</span></div>
+  <div class="seg" id="role" role="group" aria-label="Preview as">
+    <button data-r="admin" class="on">Admin</button><button data-r="stage">Stage head</button><button data-r="dept">Department head</button>
+  </div>
+</div>
+<div class="note">Design preview with sample data. Switch the role at the top right and change the filters to see how the page adapts. Nothing here is connected to your database.</div>
+
+<main>
+  <div class="top"><h2>Reports</h2><span class="scope" id="scope"></span></div>
+  <div class="tabs"><button class="on" data-t="dash">Dashboard</button><button data-t="rep">Weekly report</button></div>
+
+  <section id="dash">
+    <div class="filters" id="filters"></div>
+
+    <div class="panel attn" id="attn"></div>
+
+    <div class="panel">
+      <header><h3>Weekly plan compliance</h3><p id="cmpSub"></p></header>
+      <div class="kpi" id="kpi"></div>
+      <div id="grid"></div>
+    </div>
+
+    <div class="panel">
+      <header><h3>Curriculum health</h3><p>Which pages have an approved curriculum</p></header>
+      <div class="health"><div style="overflow-x:auto" id="cov"></div><div class="side" id="healthSide"></div></div>
+    </div>
+
+    <div class="panel">
+      <header><h3>Approval pipeline</h3><p>Versions saved by teachers that are waiting for a head to approve</p></header>
+      <div class="pipe" id="pipe"></div>
+      <div class="pipe2"><div id="wait"></div><div id="heads"></div></div>
+    </div>
+  </section>
+
+  <section id="rep" class="hide">
+    <div class="panel rep">
+      <h3>Weekly submission report</h3>
+      <p>Emailed automatically every Saturday morning to each department head and to meas.curricula@mes.edu.eg. Preview it here, or send it on demand.</p>
+      <div class="row">
+        <label class="filters" style="margin:0"><label>Week starting (Sunday)<input type="date" value="2026-10-11"></label></label>
+        <button class="btn big2">Preview</button><button class="btn big2">Send test to me</button><button class="btn p big2">Send to everyone</button>
+      </div>
+      <h4>Emails that would be sent</h4>
+      <table style="margin:8px 0 18px"><tr><td>mona.adel@mes.edu.eg</td><td>2 subjects</td></tr><tr><td>hassan.idris@mes.edu.eg</td><td>1 subject</td></tr><tr><td>meas.curricula@mes.edu.eg</td><td>all subjects</td></tr></table>
+      <h4>Mathematics, Grade 11: 3 of 4 submitted</h4>
+      <table style="margin-top:8px"><tr><th>Teacher</th><th>Status</th><th>Plan covering the week</th></tr>
+        <tr><td>Mona Adel</td><td class="good">✓ Submitted</td><td>Week 7 (Sem 1): 2026-10-11 to 2026-10-15</td></tr>
+        <tr><td>Karim Fathy</td><td class="bad">✗ Not submitted</td><td>—</td></tr>
+        <tr><td>Rana Khaled</td><td class="good">✓ Submitted</td><td>Week 7 (Sem 1): 2026-10-11 to 2026-10-15</td></tr></table>
+    </div>
+  </section>
+</main>
+
+<script>
+const GR=['Pre-KG','KG','1','2','3','4','5','6','7','8','9','10','11','12'];
+const STG={kindergarten:['Kindergarten',[0,1]],elementary:['Elementary',[2,3,4,5,6,7]],middle:['Middle School',[8,9,10]],high:['High School',[11,12,13]]};
+const DEPTS=['Arabic','Art','Computer','English','French','German','Mathematics','Music','P.E.','Religion Islamic','Religion Christian','Science','SS Arabic','SS English'];
+const WK=['Aug 9','Aug 16','Aug 23','Aug 30','Sep 6','Sep 13','Sep 20','Sep 27','Oct 4','Oct 11'];
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const R=rng(7);
+const T=[['Mona Adel','Mathematics','high',.97],['Karim Fathy','Mathematics','high',.7],['Rana Khaled','Science','high',.9],['Youssef Gamal','Computer','high',.85],['Amr Sherif','English','high',.92],
+['Salma Yousef','Science','middle',.88],['Hassan Idris','P.E.','middle',.6],['Dina Farouk','French','middle',.95],['Omar Nabil','English','elementary',.9],['Heba Samir','Arabic','elementary',.93],
+['Tarek Mansour','Mathematics','elementary',.8],['Nour Ashraf','Art','kindergarten',.96]].map(([name,dept,stage,p])=>{
+ const w=WK.map(()=>{const x=R();return x<p?'ok':x<p+.08?'late':'miss'});
+ if(name==='Karim Fathy'){w[8]=w[9]='miss'} if(name==='Hassan Idris'){w[7]=w[8]=w[9]='miss'}
+ return{name,dept,stage,w}});
+const C=DEPTS.map(()=>GR.map(()=>{const x=R(),s=x<.62?'a':x<.82?'w':'e';return{s,age:Math.floor(R()*20),comp:s==='e'?0:50+Math.floor(R()*50)}}));
+const Q=[['Mathematics, Grade 11','Mona Adel',9,'Rewrote the Semester 1 outline and added two projects','Mathematics','high'],
+['Science, Grade 7','Salma Yousef',6,'New grading criteria table','Science','middle'],['Computer, Grade 10','Youssef Gamal',5,'Updated learning outcomes','Computer','high'],
+['English, Grade 4','Omar Nabil',3,'Added materials and resources','English','elementary'],['Science, Grade 12','Rana Khaled',3,'Revised Semester 2 content','Science','high'],
+['Mathematics, Grade 5','Tarek Mansour',2,'Fixed the assignments column','Mathematics','elementary'],['Art, KG','Nour Ashraf',1,'First draft of the whole curriculum','Art','kindergarten']];
+const HEADS=[['Mona Adel',6,'Mathematics','high'],['Dina Farouk',5,'French','middle'],['Amr Sherif',4,'English','high'],['Heba Samir',2,'Arabic','elementary'],['Rana Khaled',1,'Science','high']];
+let role='admin',F={stage:'',dept:'',teacher:'',week:0},tab='dash';
+const $=s=>document.querySelector(s);
+const fixed=()=>role==='stage'?{stage:'high'}:role==='dept'?{stage:'high',dept:'Mathematics'}:{};
+const eff=()=>({...F,...fixed()});
+const inS=(o,e)=>(!e.stage||o.stage===e.stage)&&(!e.dept||o.dept===e.dept);
+function filters(){const e=eff(),f=fixed();
+ const sel=(id,label,opts,val,fx)=>fx?`<label>${label}<div class="fixed">${fx}</div></label>`:`<label>${label}<select id="${id}">${opts}</select></label>`;
+ const op=(arr,v)=>arr.map(([k,t])=>`<option value="${k}"${k===v?' selected':''}>${t}</option>`).join('');
+ const tl=T.filter(t=>inS(t,e)).map(t=>[t.name,t.name]);
+ $('#filters').innerHTML=
+  `<label>Week<select id="fw">${op([[0,'Oct 11 to Oct 15 (latest)'],[1,'Oct 4 to Oct 8'],[2,'Sep 27 to Oct 1']],F.week)}</select></label>`+
+  sel('fs','Stage',op([['','All stages'],...Object.entries(STG).map(([k,v])=>[k,v[0]])],F.stage),F.stage,f.stage&&STG[f.stage][0])+
+  sel('fd','Department',op([['','All departments'],...DEPTS.filter(d=>T.some(t=>t.dept===d&&inS(t,{stage:e.stage}))).map(d=>[d,d])],F.dept),F.dept,f.dept)+
+  `<label>Teacher<select id="ft">${op([['','All teachers'],...tl],F.teacher)}</select></label>`;
+ ['fw','fs','fd','ft'].forEach(i=>{const el=$('#'+i);if(el)el.onchange=()=>{const v=el.value;if(i==='fw')F.week=+v;if(i==='fs'){F.stage=v;F.dept='';F.teacher=''}if(i==='fd'){F.dept=v;F.teacher=''}if(i==='ft')F.teacher=v;render()}});
+ $('#scope').textContent=role==='admin'?'Showing the whole school':role==='stage'?'Showing High School, all departments':'Showing Mathematics, High School'}
+const pct=(list,i)=>list.length?Math.round(100*list.filter(t=>t.w[i]!=='miss').length/list.length):0;
+function render(){filters();const e=eff(),ts=T.filter(t=>inS(t,e)&&(!e.teacher||t.name===e.teacher)),k=9-F.week;
+ const rows=DEPTS.map((d,i)=>[d,i]).filter(([d])=>!e.dept||d===e.dept),cols=GR.map((g,i)=>i).filter(i=>!e.stage||STG[e.stage][1].includes(i));
+ const cells=rows.flatMap(([d,r])=>cols.map(c=>C[r][c]));
+ const q=Q.filter(x=>inS({dept:x[4],stage:x[5]},e)&&(!e.teacher||x[1]===e.teacher));
+ const miss2=ts.filter(t=>t.w[k]==='miss'&&t.w[k-1]==='miss'),late=ts.filter(t=>t.w[k]==='late'),nap=cells.filter(c=>c.s!=='a').length;
+ const oldest=q.length?Math.max(...q.map(x=>x[2])):0;
+ $('#attn').innerHTML=[
+  [q.length,q.length?'warn':'good','Versions waiting for approval',q.length?`The oldest has waited ${oldest} days`:'Nothing is waiting'],
+  [miss2.length,miss2.length?'bad':'good','Teachers who missed two weeks in a row',miss2.length?miss2.map(t=>t.name).slice(0,2).join(', ')+(miss2.length>2?' and more':''):'Everyone is up to date'],
+  [nap,'warn','Pages with no approved curriculum',`Out of ${cells.length} pages in view. Auditors see nothing for these.`],
+  [late.length,late.length?'warn':'good','Plans submitted late this week',late.length?'Created after the week they cover':'All on time']
+ ].map(([n,c,l,s])=>`<div><div class="n ${c}">${n}</div><div class="l">${l}</div><div class="s">${s}</div><a href="#">Review the list</a></div>`).join('');
+ // compliance
+ const p=pct(ts,k),on=ts.filter(t=>t.w[k]==='ok').length,lt=late.length,ms=ts.filter(t=>t.w[k]==='miss').length;
+ $('#cmpSub').textContent=`Week of ${WK[k]}, Sunday to Thursday`;
+ const tr=WK.map((w,i)=>{const v=pct(ts,i);return`<div class="c${i===k?' sel':''}"><span>${v}</span><i style="height:${v}%"></i></div>`}).join('');
+ $('#kpi').innerHTML=`<div><div class="big ${p>=90?'good':p>=75?'warn':'bad'}">${p}%</div><div>${on+lt} of ${ts.length} plans submitted</div>
+  <div class="bar"><i style="width:${p}%"></i><u style="left:90%"></u></div><div class="m" style="font-size:.78rem;color:var(--muted)">Target 90%. ${on} on time, ${lt} late, ${ms} missed.</div></div>
+  <div><div class="trend"><div class="t" style="bottom:90%">90</div>${tr}</div><div class="lab">${WK.map(w=>`<span>${w}</span>`).join('')}</div></div>`;
+ const wk=[];for(let i=k-7;i<=k;i++)wk.push(i);
+ $('#grid').innerHTML=`<table><tr><th>Teacher</th><th>Department</th>${wk.map(i=>`<th class="g${i===k?' cur':''}">${WK[i]}</th>`).join('')}</tr>`+
+  ts.slice(0,10).map(t=>`<tr><td>${t.name}</td><td style="color:var(--muted)">${t.dept}</td>${wk.map(i=>`<td class="g"><span class="cell ${t.w[i]}" title="${{ok:'On time',late:'Late',miss:'Missed'}[t.w[i]]}">${{ok:'✓',late:'!',miss:'✕'}[t.w[i]]}</span></td>`).join('')}</tr>`).join('')+
+  `</table><div class="legend"><span><i class="sw ok"></i>On time</span><span><i class="sw late"></i>Late (created after the week)</span><span><i class="sw miss"></i>Missed</span>${ts.length>10?`<span>Showing 10 of ${ts.length} teachers</span>`:''}</div>`;
+ // health
+ $('#cov').innerHTML=`<table class="cov"><tr><th></th>${cols.map(c=>`<th>${GR[c]}</th>`).join('')}</tr>`+rows.map(([d,r])=>`<tr><td class="r">${d}</td>${cols.map(c=>{const x=C[r][c];return`<td><i class="q ${x.s}${x.s==='a'&&x.age>12?' st':''}" title="${d}, ${GR[c]}: ${{a:'Approved '+x.age+' months ago, '+x.comp+'% complete',w:'Waiting for approval',e:'No curriculum yet'}[x.s]}"></i></td>`}).join('')}</tr>`).join('')+`</table>
+  <div class="legend"><span><i class="sw a"></i>Approved</span><span><i class="sw w"></i>Waiting for approval</span><span><i class="sw e"></i>Empty</span><span><i class="sw a" style="box-shadow:inset 0 0 0 2px var(--ink)"></i>Not reviewed in over 12 months</span></div>`;
+ const n=s=>cells.filter(c=>c.s===s).length,tot=cells.length||1,ap=cells.filter(c=>c.s==='a'),stale=ap.filter(c=>c.age>12).length;
+ const avg=ap.length?Math.round(ap.reduce((a,c)=>a+c.comp,0)/ap.length):0;
+ const low=rows.flatMap(([d,r])=>cols.map(c=>({d,g:GR[c],x:C[r][c]}))).filter(o=>o.x.s!=='e').sort((a,b)=>a.x.comp-b.x.comp).slice(0,3);
+ $('#healthSide').innerHTML=`<h4 style="margin-top:0">${Math.round(100*n('a')/tot)}% approved</h4><div class="stack"><i class="a" style="width:${100*n('a')/tot}%"></i><i class="w" style="width:${100*n('w')/tot}%"></i><i class="e" style="width:${100*n('e')/tot}%"></i></div>
+  <p><b class="${stale?'warn':'good'}">${stale}</b> approved curricula not reviewed in over a year</p><p><b>${avg}%</b> average completeness of the 12 sections</p>
+  <h4>Least complete</h4>${low.map(o=>`<p>${o.d}, ${o.g} <span class="m">${o.x.comp}%</span></p>`).join('')||'<p class="m">Nothing to show</p>'}`;
+ // pipeline
+ const avgw=q.length?(q.reduce((a,x)=>a+x[2],0)/q.length).toFixed(1):'0';
+ const hd=HEADS.filter(h=>inS(h.slice(0,0).concat([]).length?{}:{dept:h[2],stage:h[3]},e)),mx=Math.max(1,...hd.map(h=>h[1]));
+ $('#pipe').innerHTML=[[avgw,'days on average from saved to approved'],[oldest,'days for the oldest version still waiting'],[hd.reduce((a,h)=>a+h[1],0),'versions approved this month']].map(([v,l])=>`<div><div class="n">${v}</div><div class="m" style="color:var(--muted);font-size:.84rem">${l}</div></div>`).join('');
+ $('#wait').innerHTML=q.length?`<table><tr><th>Page</th><th>Saved by</th><th>Waiting</th><th>What changed</th><th></th></tr>`+q.map(x=>`<tr><td>${x[0]}</td><td>${x[1]}</td><td class="${x[2]>=7?'bad':''}">${x[2]} days</td><td style="color:var(--muted)">${x[3]}</td><td style="white-space:nowrap"><button class="btn">Compare</button> <button class="btn p ap">Approve</button></td></tr>`).join('')+`</table>`:`<p class="m" style="color:var(--muted)">Nothing is waiting for approval in this view.</p>`;
+ document.querySelectorAll('.ap').forEach(b=>b.onclick=()=>{const r=b.closest('tr');r.classList.add('done');b.textContent='Approved';b.disabled=true});
+ $('#heads').innerHTML=`<h4>Approved this month, by head</h4>`+(hd.map(h=>`<div class="hb"><span>${h[0]}</span><i style="width:${h[1]/mx*100}px"></i><b>${h[1]}</b></div>`).join('')||'<p class="m" style="color:var(--muted)">No approvals yet</p>')}
+document.querySelectorAll('#role button').forEach(b=>b.onclick=()=>{role=b.dataset.r;F={stage:'',dept:'',teacher:'',week:F.week};document.querySelectorAll('#role button').forEach(x=>x.classList.toggle('on',x===b));render()});
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));$('#dash').classList.toggle('hide',b.dataset.t!=='dash');$('#rep').classList.toggle('hide',b.dataset.t!=='rep')});
+render();
+</script>
+</body>
+</html>

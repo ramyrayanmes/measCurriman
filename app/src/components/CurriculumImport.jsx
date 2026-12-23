@@ -1,12 +1,12 @@
 // src/components/CurriculumImport.jsx
 import { useRef, useState } from 'react'
 import { parseCurriculumDocx } from '../curriculumImport'
+import { parseCurriculumMarkdown } from '../curriculumMarkdown'
 import { normalizeCurriculum, toStorable } from '../curriculumModel'
 import { compareContents } from '../curriculumDiff'
 import { useToast } from '../toastContext'
 
-// Lets an editor fill their working copy from a Word file that follows the school template.
-// Shows what would change before anything is replaced.
+// Preview a template import before replacing the current working copy.
 export default function CurriculumImport({ defaults, getCurrent, onApply }) {
   const toast = useToast()
   const input = useRef(null)
@@ -19,7 +19,9 @@ export default function CurriculumImport({ defaults, getCurrent, onApply }) {
     if (!file) return
     setBusy(true)
     try {
-      const { content, missing } = await parseCurriculumDocx(await file.arrayBuffer())
+      const { content, missing } = file.name.toLowerCase().endsWith('.md')
+        ? parseCurriculumMarkdown(await file.text())
+        : await parseCurriculumDocx(await file.arrayBuffer())
       const imported = normalizeCurriculum(content, defaults)
       // Details that are locked in the editor always come from the course, not the file.
       const current = toStorable(getCurrent())
@@ -31,27 +33,28 @@ export default function CurriculumImport({ defaults, getCurrent, onApply }) {
     setBusy(false)
   }
 
-  function apply() {
-    onApply(preview.imported)
+  async function apply() {
+    if (!await onApply(preview.imported)) return
     setPreview(null)
-    toast('Imported into your working copy')
+    toast('Imported into the working copy')
   }
 
   const changed = preview?.sections.filter(s => s.changed) ?? []
 
   return (
     <>
-      <input ref={input} type="file" accept=".docx" hidden onChange={onFile} />
+      <input ref={input} type="file" accept=".docx,.md" hidden onChange={onFile} />
       <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => input.current.click()}>
-        {busy ? 'Reading…' : '⬆ Import Word'}
+        {busy ? 'Reading…' : '⬆ Import Word or Markdown'}
       </button>
 
       {preview && (
         <div className="card import-preview">
           <h3>Import preview — {preview.fileName}</h3>
           <p className="muted">
-            Importing replaces your working copy with the content of this file. Nothing is saved as a
-            version, and the department and grade stay as they are for this course.
+            Importing replaces the open working copy with the content of this file. Nothing is saved as a
+            version, and the department and grade stay as they are for this course. Markdown formatting
+            becomes plain text; extra table columns are preserved in Notes &amp; Changes.
           </p>
           {preview.missing.length > 0 && (
             <p className="error">Sections not found in the file: {preview.missing.join(', ')}</p>
@@ -77,7 +80,7 @@ export default function CurriculumImport({ defaults, getCurrent, onApply }) {
           <div className="tbl-actions" style={{ marginTop: 12 }}>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPreview(null)}>Cancel</button>
             <button type="button" className="btn btn-primary btn-sm" onClick={apply}>
-              Replace my working copy
+              Replace working copy
             </button>
           </div>
         </div>

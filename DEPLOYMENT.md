@@ -11,6 +11,16 @@ Run in this order. Skip steps already done on your project. `01` and `02` reset 
 6. `06_user_status.sql`
 7. `07_manage_courses.sql` – enables permanent course deletion
 8. `08_curriculum_review.sql` – adds review submissions and migrates existing non-Official versions to pending (no migration emails)
+9. `09_plans_and_reminders.sql` – adds atomic weekly-plan duplication, notification settings and scheduled reminders.
+10. `10_curriculum_workflow.sql` – restricts review and publication, enables admin draft editing and detects concurrent edits. Existing official curricula remain visible.
+
+On an existing installation, run `10_curriculum_workflow.sql` first, then re-run the updated `09_plans_and_reminders.sql` so review reminders use the new recipients. Deploy the updated frontend together with migration 10: older clients cannot save working copies after the migration. Redeploy `create-user` and `send-notification-email` after migration 10 for the new version attribution.
+
+After the migrations, run `supabase/sql/verify_installation.sql` in a new SQL Editor query. It reports `PASS` or `CHECK` for database objects and selected definitions; the smoke tests below are still needed.
+
+Curriculum review goes to assigned active department heads, or to administrators when none is assigned. Administrators may also review any submission; only an administrator may publish an approved version. Stage heads retain their existing viewing access but cannot approve unless they are assigned as a department head. Administrators may edit an existing teacher working copy; concurrent edits are rejected rather than overwritten.
+
+Word imports use the school template; Markdown imports use the numbered curriculum specification format. Markdown formatting becomes plain text, and unmapped table columns are added to Notes & Changes. Both imports preview changes before replacing the working copy.
 
 ## 2. Edge functions
 ```
@@ -28,6 +38,14 @@ Database > Webhooks > Create: table `notifications`, event `Insert`, Supabase Ed
 ## 4. Weekly report schedule
 A cron job must call `weekly-compliance-report` every Saturday morning (Cairo time) with header `x-cron-secret: <CRON_SECRET>` and body `{"mode":"send"}`.
 
+Enable the Supabase `pg_cron` extension and, using a privileged SQL editor connection, run the following once to schedule reminder checks hourly. The function itself runs reminders at 08:00 Cairo time, accounting for daylight saving time:
+
+```sql
+select cron.schedule('curriman-reminders', '0 * * * *', 'select public.send_scheduled_reminders()');
+```
+
+Teachers without a plan for the upcoming week are reminded Friday at 08:00; pending reviewers are reminded after two days and weekly thereafter. Existing imported pending versions use their original saved date. Manage > Automatic notifications pauses automatic reminder/review notifications, scheduled reports and auditor download emails; manual reports and download logging remain available.
+
 ## 5. Web app
 ```
 cd app
@@ -39,9 +57,11 @@ Deploy the `app/dist` output (Cloudflare). Logo: `app/src/branding.js` (`LOGO_UR
 ## 6. Smoke test
 - Admin: Manage (departments, courses), Users (create, deactivate, delete), Reports (Preview, Send test).
 - Manage: edit departments, grades, regular courses and electives. Deleting a grade is blocked while courses use it; deleting a course permanently removes its associated content.
-- Teacher: edit a curriculum, save a version, import Word, export Word and PDF, create a weekly plan.
-- Reviewer: set a version Official, compare versions, confirm notification emails arrive.
-- Teacher and reviewer: submit, return with a comment, resubmit, and approve a version. Approval and setting Official are separate actions.
+- Teacher: open the read-only official curriculum, create/edit a working copy, import Word and Markdown, save a version, export Word and PDF, create a weekly plan.
+- Weekly plans: edit or delete a week, duplicate a period, and duplicate your own week with and without reflections. Administrators can edit or delete other teachers' weeks.
+- Department head: compare versions, return or approve a submitted version, including their own. Confirm that stage heads without a department-head assignment cannot approve.
+- Admin: edit a teacher's working copy, save a new version, submit/approve it, and publish it. Confirm concurrent edits are rejected, and only approved versions can be made official.
+- Teacher and reviewer: submit, return with a comment, resubmit, and approve a version. Confirm courses without a department head notify administrators.
 - Reports: confirm each head sees only their assigned courses and a head's on-demand email is sent only to that head.
 - Auditor: sees only Official versions, PDF only, download is logged.
 - Inactive user: cannot sign in.

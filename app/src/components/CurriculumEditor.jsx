@@ -7,6 +7,7 @@ import VersionsPanel from './VersionsPanel'
 import CurriculumImport from './CurriculumImport'
 import PlanDownloadButtons from './PlanDownloadButtons'
 import { useToast } from '../toastContext'
+import { fetchAll } from '../supabasePagination'
 import {
   GRADING_COLS, OUTLINE_COLS, normalizeCurriculum, toStorable,
 } from '../curriculumModel'
@@ -18,8 +19,11 @@ export default function CurriculumEditor(props) {
   const toast = useToast()
   const [reloadTick, setReloadTick] = useState(0)
   const [state, setState] = useState({ loading: true })
-  const [mode, setMode] = useState(initialVersionId ? 'versions' : 'edit') // 'edit' | 'versions'
+  const [mode, setMode] = useState(initialVersionId ? 'versions' : 'official')
   const [viewing, setViewing] = useState(null)
+  const [copyOwner, setCopyOwner] = useState(userId)
+  const [drafts, setDrafts] = useState([])
+  const beforeLeave = props.curriculumSave
 
   // Opened from a notification: show that version (falls back to the list if it is gone).
   useEffect(() => {
@@ -36,8 +40,8 @@ export default function CurriculumEditor(props) {
     let cancelled = false
     const copyQuery = canEdit
       ? supabase.from('curriculum_working_copies')
-          .select('content, based_on, updated_at')
-          .eq('user_id', userId).eq('course_id', course.id).maybeSingle()
+          .select('content, based_on, updated_at, revision')
+          .eq('user_id', copyOwner).eq('course_id', course.id).maybeSingle()
       : Promise.resolve({ data: null })
     const officialQuery = supabase.from('official_versions')
       .select('version_id, curriculum_versions(content, version_number, name, created_at)')
@@ -56,36 +60,60 @@ export default function CurriculumEditor(props) {
       })
     })
     return () => { cancelled = true }
-  }, [course.id, userId, canEdit, reloadTick])
+  }, [course.id, copyOwner, canEdit, reloadTick])
+
+  useEffect(() => {
+    if (!props.isAdmin) return
+    let cancelled = false
+    fetchAll(() => supabase.from('curriculum_working_copies')
+      .select('user_id, profiles:user_id(full_name,email)')
+      .eq('course_id', course.id).order('user_id'))
+      .then(rows => { if (!cancelled) setDrafts(rows) })
+      .catch(error => { if (!cancelled) toast(error.message, 'error') })
+    return () => { cancelled = true }
+  }, [course.id, props.isAdmin, reloadTick, toast])
 
   const reload = () => { setState({ loading: true }); setReloadTick(t => t + 1) }
 
-  function switchMode(next) {
+  async function leaveEditor() {
+    return props.leaveCurriculum()
+  }
+
+  async function switchMode(next) {
+    if (next === mode && !viewing) return
+    if (!await leaveEditor()) return
     setViewing(null)
     setMode(next)
-    if (next === 'edit') reload()
+    if (next !== 'versions') reload()
   }
 
   // Replaces the user's private working copy with a saved version and opens the editor.
-  async function useVersionAsWorkingCopy(version) {
+  async function replaceWorkingCopyFromVersion(version) {
+    if (!await leaveEditor()) return
+    const current = await supabase.from('curriculum_working_copies')
+      .select('revision').eq('user_id', userId).eq('course_id', course.id).maybeSingle()
+    if (current.error) { toast(current.error.message, 'error'); return }
     if (!window.confirm('Replace your working copy with this version?')) return
-    const { error } = await supabase.from('curriculum_working_copies').upsert({
-      user_id: userId,
-      course_id: course.id,
-      content: version.content,
-      based_on: version.id,
-      updated_at: new Date().toISOString(),
-    }, { onConflict: 'user_id,course_id' })
+    const { error } = await supabase.rpc('save_curriculum_working_copy', {
+      p_owner: userId, p_course: course.id, p_content: version.content,
+      p_based_on: version.id, p_revision: current.data?.revision ?? null,
+    })
     if (error) { toast(error.message, 'error'); return }
     toast('Working copy replaced')
-    switchMode('edit')
+    setCopyOwner(userId)
+    setViewing(null)
+    setMode('edit')
+    reload()
   }
 
   const toolbar = (
     <div className="cv-mode-bar">
-      <button className={`tab${mode === 'edit' && !viewing ? ' active' : ''}`} onClick={() => switchMode('edit')}>
-        ✏️ {canEdit ? 'My working copy' : 'Official curriculum'}
+      <button className={`tab${mode === 'official' ? ' active' : ''}`} onClick={() => switchMode('official')}>
+        📘 Official curriculum
       </button>
+      {canEdit && <button className={`tab${mode === 'edit' && !viewing ? ' active' : ''}`} onClick={() => switchMode('edit')}>
+        ✏️ {copyOwner === userId ? 'My working copy' : 'Teacher working copy'}
+      </button>}
       <button className={`tab${mode === 'versions' ? ' active' : ''}`} onClick={() => switchMode('versions')}>
         🕐 Versions
       </button>
@@ -119,10 +147,11 @@ export default function CurriculumEditor(props) {
             isAdmin={props.isAdmin}
             isAuditor={props.isAuditor}
             reviewer={props.reviewer}
+            canDecideReview={props.canDecideReview}
             canEdit={canEdit}
             defaults={defaults}
             onView={setViewing}
-            onUse={useVersionAsWorkingCopy}
+            onUse={replaceWorkingCopyFromVersion}
           />
         )}
       </div>
@@ -132,34 +161,46 @@ export default function CurriculumEditor(props) {
   if (state.loading) return <div className="card"><p className="muted">Loading curriculum…</p></div>
   if (state.error) return <div className="card"><p className="error">{state.error}</p></div>
 
-  if (!canEdit && !state.official) {
-    return (
-      <div>
-        {toolbar}
-        <div className="card placeholder-card">
-          <span className="big">📘</span>
-          <h3>No official version yet</h3>
-          <p>The Current Official curriculum will appear here once a head of department or stage sets one.</p>
-        </div>
-      </div>
-    )
-  }
-
   return (
     <div>
       {toolbar}
-      <EditorBody
-        key={`${course.id}-${reloadTick}`}
-        {...props}
-        copy={state.copy}
-        official={state.official}
-        onReset={reload}
-      />
+      {mode === 'official' && state.official && canEdit && !course.archived_at && (
+        <button className="btn btn-ghost btn-sm" onClick={() => replaceWorkingCopyFromVersion(state.official)}>
+          Use official as my working copy
+        </button>
+      )}
+      {mode === 'edit' && props.isAdmin && (
+        <label className="fg">Working copy owner
+          <select value={copyOwner} onChange={async e => {
+            const next = e.target.value
+            if (!await leaveEditor()) return
+            setCopyOwner(next)
+            reload()
+          }}>
+            <option value={userId}>My working copy</option>
+            {drafts.filter(d => d.user_id !== userId).map(d => (
+              <option key={d.user_id} value={d.user_id}>{d.profiles?.full_name || d.profiles?.email || d.user_id}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      <div className={mode === 'official' ? 'official-curriculum' : undefined}>
+        <EditorBody
+          key={`${course.id}-${copyOwner}-${mode}-${reloadTick}`}
+          {...props}
+          canEdit={mode === 'edit' && canEdit}
+          copyOwner={copyOwner}
+          copy={mode === 'edit' ? state.copy : null}
+          official={state.official}
+          beforeLeave={beforeLeave}
+          onReset={reload}
+        />
+      </div>
     </div>
   )
 }
 
-export function EditorBody({ course, department, grade, userId, canEdit, isAuditor, copy, official, snapshot, onReset }) {
+export function EditorBody({ course, department, grade, userId, canEdit, isAuditor, copy, official, snapshot, onReset, beforeLeave, copyOwner = userId }) {
   const toast = useToast()
   const readOnly = Boolean(snapshot) || !canEdit || Boolean(course.archived_at)
   const defaults = { department: department.name, grade: grade?.name ?? course.name ?? '' }
@@ -170,7 +211,7 @@ export function EditorBody({ course, department, grade, userId, canEdit, isAudit
   const [status, setStatus] = useState(copy ? 'saved' : 'idle')
   const [savedAt, setSavedAt] = useState(copy?.updated_at ?? null)
   const [open, setOpen] = useState(() => new Set([1]))
-  const [versionForm, setVersionForm] = useState(false)
+  const [versionForm, setVersionForm] = useState(null)
   const [versionName, setVersionName] = useState('')
   const [versionNote, setVersionNote] = useState('')
   const [savingVersion, setSavingVersion] = useState(false)
@@ -178,44 +219,58 @@ export function EditorBody({ course, department, grade, userId, canEdit, isAudit
   const latest = useRef(content)
   const dirty = useRef(false)
   const timer = useRef(null)
+  const revision = useRef(copy?.revision ?? null)
+  const saving = useRef(null)
 
   async function save() {
-    if (!dirty.current) return
-    dirty.current = false
-    setStatus('saving')
-    const now = new Date().toISOString()
-    const { error } = await supabase.from('curriculum_working_copies').upsert({
-      user_id: userId,
-      course_id: course.id,
-      content: toStorable(latest.current),
-      based_on: copy?.based_on ?? official?.id ?? null,
-      updated_at: now,
-    }, { onConflict: 'user_id,course_id' })
-    if (error) {
-      dirty.current = true
-      setStatus('error')
-    } else {
-      setStatus(dirty.current ? 'dirty' : 'saved')
-      setSavedAt(now)
+    if (saving.current) {
+      const ok = await saving.current
+      return ok && (!dirty.current || save())
     }
+    if (!dirty.current) return true
+    saving.current = (async () => {
+      while (dirty.current) {
+        dirty.current = false
+        setStatus('saving')
+        const { data, error } = await supabase.rpc('save_curriculum_working_copy', {
+          p_owner: copyOwner, p_course: course.id, p_content: toStorable(latest.current),
+          p_based_on: copy?.based_on ?? official?.id ?? null, p_revision: revision.current,
+        }).single()
+        if (error) {
+          dirty.current = true
+          setStatus('error')
+          toast(error.message, 'error')
+          return false
+        }
+        revision.current = data.revision
+        setSavedAt(data.updated_at)
+      }
+      setStatus('saved')
+      return true
+    })().finally(() => { saving.current = null })
+    const result = await saving.current
+    return result && (!dirty.current || save())
   }
 
   const saveRef = useRef(save)
   useEffect(() => { saveRef.current = save })
 
-  // Flush pending edits when leaving the editor.
-  useEffect(() => () => {
-    clearTimeout(timer.current)
-    if (dirty.current) {
-      supabase.from('curriculum_working_copies').upsert({
-        user_id: userId,
-        course_id: course.id,
-        content: toStorable(latest.current),
-        based_on: copy?.based_on ?? official?.id ?? null,
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'user_id,course_id' }).then(() => {})
+  useEffect(() => {
+    if (readOnly || !beforeLeave) return
+    const flush = () => { clearTimeout(timer.current); return saveRef.current() }
+    flush.discard = () => { clearTimeout(timer.current); dirty.current = false }
+    beforeLeave.current = flush
+    const warn = event => {
+      if (dirty.current || saving.current) { event.preventDefault(); event.returnValue = '' }
     }
-  }, [userId, course.id, copy, official])
+    window.addEventListener('beforeunload', warn)
+    return () => {
+      clearTimeout(timer.current)
+      if (beforeLeave.current === flush) beforeLeave.current = null
+      window.removeEventListener('beforeunload', warn)
+      if (dirty.current) saveRef.current()
+    }
+  }, [beforeLeave, readOnly])
 
   const update = useCallback(patch => {
     const next = { ...latest.current, ...patch(latest.current) }
@@ -236,10 +291,12 @@ export function EditorBody({ course, department, grade, userId, canEdit, isAudit
       : 'Discard your working copy and start from a blank template?'
     if (!window.confirm(msg)) return
     clearTimeout(timer.current)
-    dirty.current = false
-    const { error } = await supabase.from('curriculum_working_copies')
-      .delete().eq('user_id', userId).eq('course_id', course.id)
+    if (saving.current && !await saving.current) return
+    const { error } = await supabase.rpc('reset_curriculum_working_copy', {
+      p_owner: copyOwner, p_course: course.id, p_revision: revision.current,
+    })
     if (error) { toast(error.message, 'error'); return }
+    dirty.current = false
     toast('Working copy reset')
     onReset()
   }
@@ -329,25 +386,33 @@ export function EditorBody({ course, department, grade, userId, canEdit, isAudit
     setContent(next)
     setStatus('dirty')
     clearTimeout(timer.current)
-    saveRef.current()
+    return saveRef.current()
   }
 
   async function saveVersion(e) {
     e.preventDefault()
     if (!versionName.trim()) return
     setSavingVersion(true)
-    // Include the very latest edits, not just what autosave has written.
-    const { error } = await supabase.from('curriculum_versions').insert({
-      course_id: course.id,
-      name: versionName.trim(),
-      content: toStorable(latest.current),
-      author_id: userId,
-      change_note: versionNote.trim() || null,
+    clearTimeout(timer.current)
+    if (revision.current === null) dirty.current = true
+    if (!await saveRef.current()) { setSavingVersion(false); return }
+    const { data: versionId, error } = await supabase.rpc('save_curriculum_copy_version', {
+      p_course: course.id, p_owner: copyOwner, p_revision: revision.current,
+      p_name: versionName.trim(), p_note: versionNote.trim() || null,
     })
+    if (error) { setSavingVersion(false); toast(error.message, 'error'); return }
+    if (versionForm === 'submit') {
+      const { error: submitError } = await supabase.rpc('submit_curriculum_review', { p_version: versionId })
+      if (submitError) {
+        toast(`Version saved, but submission failed: ${submitError.message}. Submit it from Versions.`, 'error')
+      } else {
+        toast(`Version "${versionName.trim()}" submitted for review`)
+      }
+    } else {
+      toast(`Version "${versionName.trim()}" saved`)
+    }
     setSavingVersion(false)
-    if (error) { toast(error.message, 'error'); return }
-    toast(`Version "${versionName.trim()}" saved`)
-    setVersionForm(false)
+    setVersionForm(null)
     setVersionName('')
     setVersionNote('')
   }
@@ -385,38 +450,38 @@ export function EditorBody({ course, department, grade, userId, canEdit, isAudit
           <span className={`save-status save-${status}`}>
             {status === 'saving' && 'Saving…'}
             {status === 'dirty' && 'Unsaved changes'}
-            {status === 'error' && 'Save failed — retrying on next edit'}
+            {status === 'error' && 'Save failed. Keep or copy your edits before reloading.'}
             {(status === 'saved' || status === 'idle') && (savedAt
               ? `Saved ${new Date(savedAt).toLocaleString()}`
               : 'Not yet saved')}
           </span>
           <span className="ts-meta">
-            {copy ? 'Private to you' : official ? `Started from official ${officialLabel}` : 'Blank template'}
+            {copyOwner !== userId ? 'Editing teacher working copy' : copy ? 'Visible to you and administrators' : official ? `Started from official ${officialLabel}` : 'Blank template'}
           </span>
           <span className="cv-actions">
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => setVersionForm(v => !v)}>
+            <button type="button" className="btn btn-ghost btn-sm" disabled={savingVersion} onClick={() => setVersionForm(v => v === 'save' ? null : 'save')}>
               💾 Save as version
             </button>
-            <CurriculumImport defaults={defaults} getCurrent={() => latest.current} onApply={applyImported} />
-            <PlanDownloadButtons
-              table="curriculum_working"
-              recordId={course.id}
-              isAuditor={false}
-              beforeDownload={() => saveRef.current()}
-            />
-            <button type="button" className="btn btn-ghost btn-sm" onClick={resetToOfficial}>
-              ↺ {official ? 'Reset to official' : 'Start over'}
+            <button type="button" className="btn btn-primary btn-sm" disabled={savingVersion} onClick={() => setVersionForm(v => v === 'submit' ? null : 'submit')}>
+              Submit for review
             </button>
+            <CurriculumImport defaults={defaults} getCurrent={() => latest.current} onApply={applyImported} />
+            {copyOwner === userId && <PlanDownloadButtons
+              table="curriculum_working" recordId={course.id} isAuditor={false}
+              beforeDownload={async () => { if (!await saveRef.current()) throw new Error('Working copy could not be saved') }}
+            />}
+            {copyOwner === userId && <button type="button" className="btn btn-ghost btn-sm" onClick={resetToOfficial}>
+              ↺ {official ? 'Reset to official' : 'Start over'}
+            </button>}
           </span>
         </div>
       )}
 
       {!readOnly && versionForm && (
         <form className="card version-form" onSubmit={saveVersion}>
-          <h3>Save as a named version</h3>
+          <h3>{versionForm === 'submit' ? 'Submit working copy for review' : 'Save as a named version'}</h3>
           <p className="muted">
-            A saved version is kept permanently and cannot be edited. Only you and the heads/admins can see it
-            until a head sets it as Current Official.
+            A saved version cannot be edited. Submit it for review; an administrator can publish it after approval.
           </p>
           <div className="fg">
             <label>Version name</label>
@@ -428,9 +493,9 @@ export function EditorBody({ course, department, grade, userId, canEdit, isAudit
             <textarea value={versionNote} onChange={e => setVersionNote(e.target.value)} />
           </div>
           <div className="tbl-actions">
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setVersionForm(false)}>Cancel</button>
+            <button type="button" className="btn btn-ghost btn-sm" disabled={savingVersion} onClick={() => setVersionForm(null)}>Cancel</button>
             <button className="btn btn-primary btn-sm" disabled={savingVersion || !versionName.trim()}>
-              {savingVersion ? 'Saving…' : 'Save version'}
+              {savingVersion ? 'Saving…' : versionForm === 'submit' ? 'Save and submit' : 'Save version'}
             </button>
           </div>
         </form>

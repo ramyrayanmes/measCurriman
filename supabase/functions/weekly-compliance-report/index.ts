@@ -355,12 +355,14 @@ Deno.serve(async (req) => {
     const mode: string = body.mode ?? "send";
     let testRecipient: string | null = null;
     let scope: { role: string; userId: string } | null = null;
+    let scheduled = false;
 
     const cronSecret = Deno.env.get("CRON_SECRET");
     const providedSecret = req.headers.get("x-cron-secret");
 
     if (cronSecret && providedSecret && providedSecret === cronSecret) {
       // Scheduled/cron path
+      scheduled = mode === "send";
       testRecipient = body.test_recipient ?? null;
     } else {
       // Admin path
@@ -409,6 +411,14 @@ Deno.serve(async (req) => {
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
     );
+    if (scheduled) {
+      const { data: settings, error: settingsError } = await admin.from("notification_settings")
+        .select("automatic_enabled").eq("id", true).single();
+      if (settingsError) throw settingsError;
+      if (!settings.automatic_enabled) {
+        return new Response(JSON.stringify({ skipped: "automatic notifications paused" }), { status: 200, headers: corsHeaders });
+      }
+    }
 
     const { weekEnd, reports } = await buildReport(admin, weekStart, scope);
     const planned = planEmails(reports, weekStart, weekEnd, Boolean(scope));
@@ -422,6 +432,13 @@ Deno.serve(async (req) => {
           week_start: weekStart, week_end: weekEnd, courses: teacherCompliance(reports),
           emails: emails.map(e => ({ to: e.to, subject: e.subject, subjects_count: e.subjects_count })),
         }),
+        { status: 200, headers: corsHeaders }
+      );
+    }
+
+    if (emails.length === 0) {
+      return new Response(
+        JSON.stringify({ week_start: weekStart, week_end: weekEnd, mode, courses: teacherCompliance(reports), emails: [] }),
         { status: 200, headers: corsHeaders }
       );
     }
@@ -458,7 +475,11 @@ Deno.serve(async (req) => {
         sent.push({ to: e.to, delivered_to: actualTo, status: "failed", error: String(err) });
       }
     }
-    await client.close();
+    try {
+      await client.close();
+    } catch (err) {
+      console.error("Failed to close report email connection:", err);
+    }
 
     return new Response(
       JSON.stringify({ week_start: weekStart, week_end: weekEnd, mode, courses: teacherCompliance(reports), emails: sent }),

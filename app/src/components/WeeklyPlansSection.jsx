@@ -34,6 +34,7 @@ export default function WeeklyPlansSection({ course, gradeName, userId, isAdmin,
         courseId={course.id}
         defaultGradeLevel={gradeName}
         existingPlan={plan}
+        duplicatePlan={editing.duplicate ?? null}
         userId={userId}
         isAuditor={isAuditor}
         readOnly={!canEdit || (plan && plan.teacher_id !== userId && !isAdmin)}
@@ -66,6 +67,9 @@ export default function WeeklyPlansSection({ course, gradeName, userId, isAdmin,
           </div>
           <div className="plan-row-actions">
             <PlanDownloadButtons planId={p.id} isAuditor={isAuditor} />
+            {canEdit && p.teacher_id === userId && (
+              <button className="btn btn-ghost btn-sm" onClick={() => setEditing({ plan: null, duplicate: p })}>Duplicate week</button>
+            )}
             <button className="btn btn-primary btn-sm" onClick={() => setEditing({ plan: p })}>Open</button>
           </div>
         </div>

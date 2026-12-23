@@ -5,11 +5,11 @@ import CurriculumEditor from './CurriculumEditor'
 import { STAGE_LABELS } from '../stageUtils'
 import { courseLabel } from '../access'
 
-export default function CoursePanel({ course, department, gradeById, userId, isAdmin, isAuditor, reviewer, canEdit, initialVersionId }) {
-  const [tab, setTab] = useState('curriculum')
+export default function CoursePanel({ course, department, gradeById, userId, isAdmin, isAuditor, reviewer, canDecideReview, canEdit, initialVersionId, initialTab = 'curriculum', curriculumSave, leaveCurriculum }) {
+  const [tab, setTab] = useState(initialTab)
   const grade = gradeById.get(course.grade_id)
 
-  const accessLabel = reviewer ? 'Reviewer' : canEdit ? 'Can edit' : 'Read-only'
+  const accessLabel = canDecideReview ? 'Reviewer' : canEdit ? 'Can edit' : 'Read-only'
 
   return (
     <div className="cv-wrap">
@@ -27,7 +27,7 @@ export default function CoursePanel({ course, department, gradeById, userId, isA
         <button className={`tab${tab === 'curriculum' ? ' active' : ''}`} onClick={() => setTab('curriculum')}>
           📘 Curriculum
         </button>
-        <button className={`tab${tab === 'plans' ? ' active' : ''}`} onClick={() => setTab('plans')}>
+        <button className={`tab${tab === 'plans' ? ' active' : ''}`} onClick={async () => { if (await leaveCurriculum()) setTab('plans') }}>
           🗓 Weekly Plans
         </button>
       </div>
@@ -43,6 +43,9 @@ export default function CoursePanel({ course, department, gradeById, userId, isA
           isAdmin={isAdmin}
           isAuditor={isAuditor}
           reviewer={reviewer}
+          canDecideReview={canDecideReview}
+          curriculumSave={curriculumSave}
+          leaveCurriculum={leaveCurriculum}
           initialVersionId={initialVersionId}
         />
       )}

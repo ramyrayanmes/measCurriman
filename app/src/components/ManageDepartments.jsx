@@ -4,6 +4,7 @@ import { supabase } from '../supabaseClient'
 import { STAGE_LABELS } from '../stageUtils'
 import { courseLabel } from '../access'
 import { useToast } from '../toastContext'
+import NotificationSettings from './NotificationSettings'
 
 const STAGES = Object.keys(STAGE_LABELS)
 
@@ -41,6 +42,7 @@ export default function ManageDepartments({ grades, departments, courses, onChan
       </div>
 
       {error && <p className="error">{error}</p>}
+      <NotificationSettings />
 
       <DepartmentsSection
         departments={departments} courses={courses} busy={busy} run={run} archiveToggle={archiveToggle}

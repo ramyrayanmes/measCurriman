@@ -376,6 +376,11 @@
 
 /* ---------- Versions ---------- */
 .cv-mode-bar { display: flex; gap: 6px; margin-bottom: 14px; }
+.official-curriculum .meta-card,
+.official-curriculum .section-card { background: #e8ebee; }
+.official-curriculum .meta-card { background: #626b73; }
+.official-curriculum input:disabled,
+.official-curriculum textarea:disabled { background: #f0f1f2; color: #525960; }
 .version-form h3 { margin-bottom: 4px; }
 .version-row.is-official { border-color: var(--accent2); box-shadow: 0 0 0 2px rgba(14,159,110,.15); }
 .version-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }

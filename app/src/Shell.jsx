@@ -1,5 +1,5 @@
 // src/Shell.jsx
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { supabase } from './supabaseClient'
 import Brand from './components/Brand'
 import Sidebar from './components/Sidebar'
@@ -19,6 +19,7 @@ const MOBILE_QUERY = '(max-width: 900px)'
 export default function Shell({ session, profile }) {
   const userId = session.user.id
   const admin = isAdmin(profile)
+  const curriculumSave = useRef(null)
 
   const [grades, setGrades] = useState([])
   const [departments, setDepartments] = useState([])
@@ -63,19 +64,34 @@ export default function Shell({ session, profile }) {
   const deptById = useMemo(() => new Map(departments.map(x => [x.id, x])), [departments])
   const course = courses.find(x => x.id === courseId) ?? null
 
-  function selectCourse(id) {
+  async function leaveCurriculum() {
+    if (!curriculumSave.current || await curriculumSave.current()) return true
+    if (!window.confirm('The working copy could not be saved. Leave and discard your unsaved changes?')) return false
+    curriculumSave.current?.discard()
+    return true
+  }
+
+  async function changeView(next) {
+    if (next !== view && !await leaveCurriculum()) return
+    setView(next)
+  }
+
+  async function selectCourse(id) {
+    if ((id !== courseId || target) && !await leaveCurriculum()) return
     setTarget(null)
     setCourseId(id)
     setView('courses')
     if (window.matchMedia(MOBILE_QUERY).matches) setCollapsed(true)
   }
 
-  function openNotification(n) {
+  async function openNotification(n) {
     if (!n.course_id || !courses.some(c => c.id === n.course_id)) return false
+    if (!await leaveCurriculum()) return false
     setCourseId(n.course_id)
     setView('courses')
     setTarget({
       versionId: n.related_table === 'curriculum_versions' ? n.related_id : null,
+      tab: n.type === 'plan_reminder' ? 'plans' : 'curriculum',
       nonce: Date.now(),
     })
     if (window.matchMedia(MOBILE_QUERY).matches) setCollapsed(true)
@@ -87,6 +103,7 @@ export default function Shell({ session, profile }) {
   }
 
   async function handleSignOut() {
+    if (!await leaveCurriculum()) return
     await supabase.auth.signOut()
   }
 
@@ -103,21 +120,21 @@ export default function Shell({ session, profile }) {
         </div>
 
         <nav className="header-nav">
-          <button className={`nav-tab${view === 'courses' ? ' active' : ''}`} onClick={() => setView('courses')}>
+          <button className={`nav-tab${view === 'courses' ? ' active' : ''}`} onClick={() => changeView('courses')}>
             📚 <span className="nav-label">Curricula</span>
           </button>
           {admin && (
-            <button className={`nav-tab admin-tab${view === 'manage' ? ' active' : ''}`} onClick={() => setView('manage')}>
+            <button className={`nav-tab admin-tab${view === 'manage' ? ' active' : ''}`} onClick={() => changeView('manage')}>
               ⚙ <span className="nav-label">Manage</span>
             </button>
           )}
           {admin && (
-            <button className={`nav-tab admin-tab${view === 'users' ? ' active' : ''}`} onClick={() => setView('users')}>
+            <button className={`nav-tab admin-tab${view === 'users' ? ' active' : ''}`} onClick={() => changeView('users')}>
               👥 <span className="nav-label">Users</span>
             </button>
           )}
           {canReports && (
-            <button className={`nav-tab admin-tab${view === 'reports' ? ' active' : ''}`} onClick={() => setView('reports')}>
+            <button className={`nav-tab admin-tab${view === 'reports' ? ' active' : ''}`} onClick={() => changeView('reports')}>
               📊 <span className="nav-label">Reports</span>
             </button>
           )}
@@ -191,6 +208,7 @@ export default function Shell({ session, profile }) {
               <CoursePanel
                 key={`${course.id}:${target?.nonce ?? 0}`}
                 initialVersionId={target?.versionId ?? null}
+                initialTab={target?.tab ?? 'curriculum'}
                 course={course}
                 department={deptById.get(course.department_id)}
                 gradeById={gradeById}
@@ -198,6 +216,9 @@ export default function Shell({ session, profile }) {
                 isAdmin={admin}
                 isAuditor={profile.role === 'auditor'}
                 reviewer={isReviewer(profile, assignments, course)}
+                canDecideReview={admin || assignments.some(a => a.course_id === course.id && a.kind === 'dept_head')}
+                curriculumSave={curriculumSave}
+                leaveCurriculum={leaveCurriculum}
                 canEdit={canEditCourse(profile, assignments, course)}
               />
             ) : (

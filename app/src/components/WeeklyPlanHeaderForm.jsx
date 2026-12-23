@@ -3,24 +3,29 @@ import { useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { useToast } from '../toastContext'
 
-export default function WeeklyPlanHeaderForm({ courseId, defaultGradeLevel, existing, userId, onSaved, onCancel }) {
+export default function WeeklyPlanHeaderForm({ courseId, defaultGradeLevel, existing, duplicate, userId, onSaved, onCancel }) {
   const toast = useToast()
-  const [semester, setSemester] = useState(existing?.semester ?? 1)
-  const [weekNumber, setWeekNumber] = useState(existing?.week_number ?? '')
+  const [semester, setSemester] = useState(existing?.semester ?? duplicate?.semester ?? 1)
+  const [weekNumber, setWeekNumber] = useState(existing?.week_number ?? (duplicate ? duplicate.week_number + 1 : ''))
   const [dateFrom, setDateFrom] = useState(existing?.date_from ?? '')
   const [dateTo, setDateTo] = useState(existing?.date_to ?? '')
-  const [gradeLevel, setGradeLevel] = useState(existing?.grade_level ?? defaultGradeLevel ?? '')
+  const [gradeLevel, setGradeLevel] = useState(existing?.grade_level ?? duplicate?.grade_level ?? defaultGradeLevel ?? '')
+  const [includeReflection, setIncludeReflection] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
 
   async function handleSubmit(e) {
     e.preventDefault()
+    if (dateTo < dateFrom) {
+      setError('The end date must be on or after the start date.')
+      return
+    }
     setSaving(true)
     setError(null)
 
     const payload = {
       course_id: courseId,
-      teacher_id: userId,
+      teacher_id: existing?.teacher_id ?? userId,
       semester: Number(semester),
       week_number: Number(weekNumber),
       date_from: dateFrom,
@@ -28,9 +33,15 @@ export default function WeeklyPlanHeaderForm({ courseId, defaultGradeLevel, exis
       grade_level: gradeLevel,
     }
 
-    const result = existing
-      ? await supabase.from('weekly_plans').update(payload).eq('id', existing.id).select().single()
-      : await supabase.from('weekly_plans').insert(payload).select().single()
+    const result = duplicate
+      ? await supabase.rpc('duplicate_weekly_plan', {
+          p_source: duplicate.id, p_semester: Number(semester), p_week: Number(weekNumber),
+          p_date_from: dateFrom, p_date_to: dateTo, p_grade_level: gradeLevel,
+          p_include_reflection: includeReflection,
+        }).single()
+      : existing
+        ? await supabase.from('weekly_plans').update(payload).eq('id', existing.id).select().single()
+        : await supabase.from('weekly_plans').insert(payload).select().single()
 
     setSaving(false)
     if (result.error) { setError(result.error.message); toast(result.error.message, 'error'); return }
@@ -63,11 +74,12 @@ export default function WeeklyPlanHeaderForm({ courseId, defaultGradeLevel, exis
         Grade Level
         <input value={gradeLevel} onChange={e => setGradeLevel(e.target.value)} />
       </label>
+      {duplicate && <label className="checkbox-pill"><input type="checkbox" checked={includeReflection} onChange={e => setIncludeReflection(e.target.checked)} /> Include reflections from the original periods</label>}
 
       {error && <p className="error">{error}</p>}
 
       <div className="form-actions">
-        <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : existing ? 'Save week details' : 'Create week'}</button>
+        <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : existing ? 'Save week details' : duplicate ? 'Duplicate week' : 'Create week'}</button>
         <button type="button" onClick={onCancel} className="btn btn-ghost">Cancel</button>
       </div>
     </form>

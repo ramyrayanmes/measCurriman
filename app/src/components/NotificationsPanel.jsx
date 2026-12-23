@@ -46,9 +46,12 @@ export default function NotificationsPanel({ userId, onOpen }) {
     setNotifications(prev => prev.map(n => ({ ...n, read_at: n.read_at ?? read_at })))
   }
 
-  function handleOpen(n) {
-    if (!n.read_at) markAsRead(n.id)
-    if (onOpen?.(n)) setOpen(false)
+  async function handleOpen(n) {
+    const opened = await onOpen?.(n)
+    if (opened || !n.course_id) {
+      if (!n.read_at) markAsRead(n.id)
+      if (opened) setOpen(false)
+    }
   }
 
   const unreadCount = notifications.filter(n => !n.read_at).length

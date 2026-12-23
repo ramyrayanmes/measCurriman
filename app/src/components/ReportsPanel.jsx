@@ -85,7 +85,7 @@ export default function ReportsPanel({ isAdmin }) {
               {result.emails.map((e, i) => (
                 <li key={i}>
                   <span>{e.to}{e.subjects_count ? ` — ${e.subjects_count} course(s)` : ''}</span>
-                  {e.status && <span className={e.status === 'sent' ? 'status-ok' : 'status-missing'}>{e.status}</span>}
+                  {e.status && <span className={e.status === 'sent' ? 'status-ok' : 'status-missing'}>{e.status}{e.error ? `: ${e.error}` : ''}</span>}
                 </li>
               ))}
             </ul>
