@@ -90,14 +90,15 @@ export default function BulkUserUpload({ onDone }) {
                       <td>{r.email}</td>
                       <td className={r.status === 'skipped' ? 'error' : ''}>{r.status}</td>
                       <td>
-                        {r.temp_password && <span className="temp-password-value">{r.temp_password}</span>}
+                        {r.email_requested && <span>Password setup email requested</span>}
+                        {r.email_error && <span className="error">Email not requested: {r.email_error}. Use Reset password to retry.</span>}
                         {r.error && <span className="muted">{r.error}</span>}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-              <p className="muted">Temporary passwords above are only shown once — copy them now if you need to share any.</p>
+              <p className="muted">Email delivery depends on the Supabase Auth email configuration.</p>
             </div>
           )}
         </div>

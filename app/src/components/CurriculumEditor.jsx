@@ -6,6 +6,7 @@ import TableEditor from './TableEditor'
 import VersionsPanel from './VersionsPanel'
 import CurriculumImport from './CurriculumImport'
 import PlanDownloadButtons from './PlanDownloadButtons'
+import SectionComments from './SectionComments'
 import { useToast } from '../toastContext'
 import { fetchAll } from '../supabasePagination'
 import {
@@ -131,13 +132,12 @@ export default function CurriculumEditor(props) {
         {toolbar}
         {viewing ? (
           <div>
-            <button className="btn btn-ghost btn-sm" onClick={() => setViewing(null)}>← Back to versions</button>
-            <EditorBody
+            <button className="btn btn-ghost btn-sm" onClick={async () => { if (await leaveEditor()) setViewing(null) }}>← Back to versions</button>
+            <ReviewView
               key={viewing.id}
               {...props}
               snapshot={viewing}
-              copy={null}
-              official={null}
+              onView={setViewing}
             />
           </div>
         ) : (
@@ -200,9 +200,75 @@ export default function CurriculumEditor(props) {
   )
 }
 
-export function EditorBody({ course, department, grade, userId, canEdit, isAuditor, copy, official, snapshot, onReset, beforeLeave, copyOwner = userId }) {
+function ReviewView({ snapshot, onView, ...props }) {
   const toast = useToast()
-  const readOnly = Boolean(snapshot) || !canEdit || Boolean(course.archived_at)
+  const [review, setReview] = useState(undefined)
+  const [officialId, setOfficialId] = useState(undefined)
+  const [error, setError] = useState(null)
+  const [editing, setEditing] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([
+      supabase.from('curriculum_reviews').select('status').eq('version_id', snapshot.id).maybeSingle(),
+      supabase.from('official_versions').select('version_id').eq('course_id', props.course.id).maybeSingle(),
+    ]).then(([reviewResult, officialResult]) => {
+        if (!cancelled) {
+          setReview(reviewResult.data)
+          setOfficialId(officialResult.data?.version_id ?? null)
+          setError((reviewResult.error || officialResult.error)?.message ?? null)
+        }
+      })
+    return () => { cancelled = true }
+  }, [snapshot.id, props.course.id])
+
+  async function decide(decision) {
+    const note = window.prompt(decision === 'returned' ? 'Explain what should be changed (required):' : 'Optional approval comment:', '')
+    if (note === null) return
+    if (decision === 'returned' && !note.trim()) { toast('A return comment is required', 'error'); return }
+    const { error } = await supabase.rpc('decide_curriculum_review', {
+      p_version: snapshot.id, p_decision: decision, p_note: note.trim() || null,
+    })
+    if (error) toast(error.message, 'error')
+    else { toast(decision === 'approved' ? 'Review approved' : 'Version returned for changes'); setReview({ status: decision }) }
+  }
+
+  async function setOfficial() {
+    if (!window.confirm(`Make "${snapshot.name}" the Current Official version?`)) return
+    const { error } = await supabase.rpc('set_official_version', { p_version: snapshot.id })
+    if (error) toast(error.message, 'error')
+    else { setOfficialId(snapshot.id); toast(`"${snapshot.name}" is now the Current Official version`) }
+  }
+
+  async function saved(id) {
+    const { data, error } = await supabase.from('curriculum_versions')
+      .select('id, version_number, name, content, author_id, change_note, change_summary, created_at, profiles:author_id(full_name)')
+      .eq('id', id).single()
+    if (error) { toast(`Version saved, but could not be opened: ${error.message}`, 'error'); return }
+    onView(data)
+  }
+
+  const pending = review?.status === 'pending'
+  return <>
+    {error && <p className="error">{error}</p>}
+    {!editing && !props.course.archived_at && <div className="tbl-actions">
+      {props.canDecideReview && pending && <>
+        <button className="btn btn-primary btn-sm" onClick={() => decide('approved')}>Approve review</button>
+        <button className="btn btn-ghost btn-sm" onClick={() => decide('returned')}>Return for changes</button>
+        <button className="btn btn-ghost btn-sm" onClick={() => setEditing(true)}>Edit submitted version</button>
+      </>}
+      {props.isAdmin && review?.status === 'approved' && officialId !== undefined && officialId !== snapshot.id &&
+        <button className="btn btn-primary btn-sm" onClick={setOfficial}>★ Set as Official</button>}
+    </div>}
+    <EditorBody {...props} snapshot={snapshot} copy={null} official={null}
+      beforeLeave={props.curriculumSave} reviewEditing={editing} review={review}
+      onReviewSaved={saved} />
+  </>
+}
+
+export function EditorBody({ course, department, grade, userId, canEdit, isAuditor, copy, official, snapshot, onReset, beforeLeave, copyOwner = userId, reviewEditing = false, review, canDecideReview, reviewer, isAdmin, onReviewSaved }) {
+  const toast = useToast()
+  const readOnly = (Boolean(snapshot) && !reviewEditing) || (!snapshot && !canEdit) || Boolean(course.archived_at)
   const defaults = { department: department.name, grade: grade?.name ?? course.name ?? '' }
 
   const [content, setContent] = useState(() =>
@@ -223,6 +289,7 @@ export function EditorBody({ course, department, grade, userId, canEdit, isAudit
   const saving = useRef(null)
 
   async function save() {
+    if (reviewEditing) return !dirty.current
     if (saving.current) {
       const ok = await saving.current
       return ok && (!dirty.current || save())
@@ -268,9 +335,9 @@ export function EditorBody({ course, department, grade, userId, canEdit, isAudit
       clearTimeout(timer.current)
       if (beforeLeave.current === flush) beforeLeave.current = null
       window.removeEventListener('beforeunload', warn)
-      if (dirty.current) saveRef.current()
+      if (dirty.current && !reviewEditing) saveRef.current()
     }
-  }, [beforeLeave, readOnly])
+  }, [beforeLeave, readOnly, reviewEditing])
 
   const update = useCallback(patch => {
     const next = { ...latest.current, ...patch(latest.current) }
@@ -279,8 +346,8 @@ export function EditorBody({ course, department, grade, userId, canEdit, isAudit
     setContent(next)
     setStatus('dirty')
     clearTimeout(timer.current)
-    timer.current = setTimeout(saveRef.current, AUTOSAVE_MS)
-  }, [])
+    if (!reviewEditing) timer.current = setTimeout(saveRef.current, AUTOSAVE_MS)
+  }, [reviewEditing])
 
   const setMeta = (key, value) => update(c => ({ meta: { ...c.meta, [key]: value } }))
   const setField = (section, key, value) => update(c => ({ [section]: { ...c[section], [key]: value } }))
@@ -417,6 +484,21 @@ export function EditorBody({ course, department, grade, userId, canEdit, isAudit
     setVersionNote('')
   }
 
+  async function saveReviewVersion(e) {
+    e.preventDefault()
+    if (!versionName.trim()) return
+    setSavingVersion(true)
+    const { data, error } = await supabase.rpc('save_reviewed_curriculum', {
+      p_version: snapshot.id, p_content: toStorable(latest.current),
+      p_name: versionName.trim(), p_note: versionNote.trim() || null,
+    })
+    setSavingVersion(false)
+    if (error) { toast(error.message, 'error'); return }
+    dirty.current = false
+    toast('Reviewer-edited version saved and submitted for review')
+    await onReviewSaved(data)
+  }
+
   const officialLabel = official
     ? `v${official.version_number}${official.name ? ` — ${official.name}` : ''}`
     : null
@@ -425,26 +507,29 @@ export function EditorBody({ course, department, grade, userId, canEdit, isAudit
     <div>
       {snapshot && (
         <div className="readonly-banner cv-banner">
-          <span>👁 Viewing version v{snapshot.version_number} — {snapshot.name}. Saved versions cannot be edited.</span>
+          <span>👁 {reviewEditing ? 'Editing a new revision of' : 'Viewing'} version v{snapshot.version_number} — {snapshot.name}.</span>
           <span className="cv-actions">
             <PlanDownloadButtons table="curriculum_versions" recordId={snapshot.id} isAuditor={isAuditor} />
           </span>
         </div>
       )}
-      {readOnly && !snapshot && !course.archived_at && (
+      {readOnly && !snapshot && !course.archived_at && !official && (
         <div className="readonly-banner cv-banner">
-          <span>
-            👁 View-only. {official ? `Showing the Current Official version (${officialLabel}).` : 'No official version has been set yet.'}
-          </span>
-          {official && (
-            <span className="cv-actions">
-              <PlanDownloadButtons table="curriculum_versions" recordId={official.id} isAuditor={isAuditor} />
-            </span>
-          )}
+          <span>👁 No official version has been set yet.</span>
         </div>
       )}
+      {readOnly && !snapshot && official && <div className="cv-actions">
+        <PlanDownloadButtons table="curriculum_versions" recordId={official.id} isAuditor={isAuditor} />
+      </div>}
 
-      {!readOnly && (
+      {reviewEditing && <form className="card version-form" onSubmit={saveReviewVersion}>
+        <h3>Save reviewer-edited version</h3>
+        <p className="muted">The original remains in history. This revision will be submitted for review.</p>
+        <label>Version name <input value={versionName} onChange={e => setVersionName(e.target.value)} required /></label>
+        <label>Note (optional) <textarea value={versionNote} onChange={e => setVersionNote(e.target.value)} /></label>
+        <button className="btn btn-primary btn-sm" disabled={savingVersion || !versionName.trim()}>{savingVersion ? 'Saving…' : 'Save revision'}</button>
+      </form>}
+      {!readOnly && !reviewEditing && (
         <div className="cv-timestamp">
           <span className="ts-label">Working copy:</span>
           <span className={`save-status save-${status}`}>
@@ -510,9 +595,12 @@ export function EditorBody({ course, department, grade, userId, canEdit, isAudit
           </div>
         ))}
       </div>
+      {snapshot && review && (reviewer || isAdmin || snapshot.author_id === userId) &&
+        <SectionComments versionId={snapshot.id} sectionKey="meta" userId={userId} canComment={canDecideReview && review.status === 'pending' && !course.archived_at} />}
 
       {sections.map(([title, body], i) => {
         const n = i + 1
+        const sectionKey = ['courseDescription', 'courseObjectives', 'learningOutcomes', 'courseMaterials', 'courseContent', 'teachingMethods', 'projects', 'trips', 'internships', 'gradingCriteria', 'curriculumOutlineSemesterOne', 'curriculumOutlineSemesterTwo', 'notes'][i]
         const isOpen = open.has(n)
         return (
           <div className="section-card" key={n}>
@@ -522,7 +610,11 @@ export function EditorBody({ course, department, grade, userId, canEdit, isAudit
                 <path d="M6 9l6 6 6-6" />
               </svg>
             </div>
-            {isOpen && <div className="section-body open">{body}</div>}
+            {isOpen && <div className="section-body open">
+              {body}
+              {snapshot && review && (reviewer || isAdmin || snapshot.author_id === userId) &&
+                <SectionComments versionId={snapshot.id} sectionKey={sectionKey} userId={userId} canComment={canDecideReview && review.status === 'pending' && !course.archived_at} />}
+            </div>}
           </div>
         )
       })}

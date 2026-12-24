@@ -19,7 +19,7 @@ export default function VersionsPanel({ course, userId, isAdmin, isAuditor, revi
     let cancelled = false
     Promise.all([
       fetchAll(() => supabase.from('curriculum_versions')
-        .select('id, version_number, name, content, author_id, created_by_admin, change_note, change_summary, created_at, profiles:author_id(full_name), admin:created_by_admin(full_name)')
+        .select('id, version_number, name, content, author_id, created_by_admin, reviewed_from, edited_by_reviewer, change_note, change_summary, created_at, profiles:author_id(full_name), admin:created_by_admin(full_name), editor:edited_by_reviewer(full_name)')
         .eq('course_id', course.id)
         .order('version_number', { ascending: false })),
       supabase.from('official_versions').select('version_id').eq('course_id', course.id).maybeSingle(),
@@ -104,6 +104,7 @@ export default function VersionsPanel({ course, userId, isAdmin, isAuditor, revi
 
   const canCompare = reviewer || isAdmin
   const byId = new Map(data.versions.map(v => [v.id, v]))
+  const superseded = new Set(data.versions.map(v => v.reviewed_from).filter(Boolean))
 
   return (
     <div>
@@ -147,6 +148,7 @@ export default function VersionsPanel({ course, userId, isAdmin, isAuditor, revi
                 <div className="muted">
                   {v.profiles?.full_name ?? 'Unknown'} • {new Date(v.created_at).toLocaleString()}
                   {v.created_by_admin && ` • Saved by admin ${v.admin?.full_name || 'Unknown'}`}
+                  {v.edited_by_reviewer && ` • Edited by reviewer ${v.editor?.full_name || 'Unknown'} from v${byId.get(v.reviewed_from)?.version_number ?? '?'}`}
                 </div>
               </div>
               <div className="tbl-actions">
@@ -155,7 +157,7 @@ export default function VersionsPanel({ course, userId, isAdmin, isAuditor, revi
                 {canEdit && !course.archived_at && (
                   <button className="btn btn-ghost btn-sm" onClick={() => onUse(v)}>Use as my working copy</button>
                 )}
-                {(mine || isAdmin) && canEdit && !course.archived_at && (!review || review.status === 'returned') && (
+                {(mine || isAdmin) && canEdit && !course.archived_at && !superseded.has(v.id) && (!review || review.status === 'returned') && (
                   <button className="btn btn-ghost btn-sm" onClick={() => submitReview(v)}>
                     {review ? 'Resubmit for review' : 'Submit for review'}
                   </button>

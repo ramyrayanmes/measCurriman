@@ -1,11 +1,11 @@
--- Read-only checks for the CurriMan database after migrations 03–10.
+-- Read-only checks for the CurriMan database after migrations 03–11.
 -- These checks inspect the schema and selected function definitions; they do
 -- not prove that the deployed frontend, email, or every permission works.
 with required_tables(name) as (
   values
     ('profiles'), ('grades'), ('departments'), ('courses'), ('course_assignments'),
     ('curriculum_working_copies'), ('curriculum_versions'), ('official_versions'),
-    ('curriculum_reviews'), ('curriculum_review_events'), ('version_comments'),
+    ('curriculum_reviews'), ('curriculum_review_events'), ('curriculum_section_comments'), ('version_comments'),
     ('weekly_plans'), ('lesson_periods'), ('notifications'), ('downloads_log'),
     ('notification_settings'), ('reminder_deliveries')
 ),
@@ -14,7 +14,9 @@ required_columns(table_name, column_name) as (
     ('profiles', 'active'),
     ('curriculum_working_copies', 'revision'),
     ('curriculum_working_copies', 'updated_by'),
-    ('curriculum_versions', 'created_by_admin')
+    ('curriculum_versions', 'created_by_admin'),
+    ('curriculum_versions', 'reviewed_from'),
+    ('curriculum_versions', 'edited_by_reviewer')
 ),
 required_foreign_keys(source_table, source_column, target_table, target_column) as (
   values
@@ -26,6 +28,8 @@ required_foreign_keys(source_table, source_column, target_table, target_column) 
     ('official_versions', 'version_id', 'curriculum_versions', 'id'),
     ('curriculum_reviews', 'version_id', 'curriculum_versions', 'id'),
     ('curriculum_review_events', 'version_id', 'curriculum_versions', 'id'),
+    ('curriculum_section_comments', 'version_id', 'curriculum_versions', 'id'),
+    ('curriculum_versions', 'reviewed_from', 'curriculum_versions', 'id'),
     ('weekly_plans', 'course_id', 'courses', 'id'),
     ('lesson_periods', 'weekly_plan_id', 'weekly_plans', 'id')
 ),
@@ -34,6 +38,7 @@ required_functions(signature, caller_access) as (
     ('public.save_curriculum_working_copy(uuid,uuid,jsonb,uuid,bigint)', true),
     ('public.reset_curriculum_working_copy(uuid,uuid,bigint)', true),
     ('public.save_curriculum_copy_version(uuid,uuid,bigint,text,text)', true),
+    ('public.save_reviewed_curriculum(uuid,jsonb,text,text)', true),
     ('public.submit_curriculum_review(uuid)', true),
     ('public.decide_curriculum_review(uuid,text,text)', true),
     ('public.set_official_version(uuid)', true),

@@ -81,14 +81,14 @@ Deno.serve(async (req) => {
     if (n.related_table === "curriculum_versions" && n.related_id) {
       const { data: v } = await admin
         .from("curriculum_versions")
-        .select("name, version_number, change_note, change_summary, created_at, author:profiles!curriculum_versions_author_id_fkey(full_name, email), administrator:profiles!curriculum_versions_created_by_admin_fkey(full_name, email)")
+        .select("name, version_number, change_note, change_summary, created_at, author:profiles!curriculum_versions_author_id_fkey(full_name, email), administrator:profiles!curriculum_versions_created_by_admin_fkey(full_name, email), reviewer:profiles!curriculum_versions_edited_by_reviewer_fkey(full_name, email)")
         .eq("id", n.related_id).single();
       if (v) {
         lines.push(`Version: #${v.version_number} "${v.name}"`);
         const owner = v.author?.full_name || v.author?.email || "unknown";
-        const savedBy = v.administrator?.full_name || v.administrator?.email || owner;
+        const savedBy = v.reviewer?.full_name || v.reviewer?.email || v.administrator?.full_name || v.administrator?.email || owner;
         lines.push(`Saved by: ${savedBy}`);
-        if (v.administrator) lines.push(`Working copy owner: ${owner}`);
+        if (v.administrator || v.reviewer) lines.push(`Curriculum author: ${owner}`);
         if (n.type === "new_version") {
           const changed = (v.change_summary ?? []).map((k: string) =>
             k === "first version" ? "first version" : (SECTION_LABELS[k] ?? k));

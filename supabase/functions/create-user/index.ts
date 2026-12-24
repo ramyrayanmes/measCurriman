@@ -1,6 +1,7 @@
 // supabase/functions/create-user/index.ts
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { accountSetupUrl, sendPasswordSetup } from "../_shared/accountEmail.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -12,15 +13,6 @@ const VALID_ROLES = [
   "admin", "teacher", "auditor", "head_department",
   "head_kindergarten", "head_elementary", "head_middle", "head_high",
 ];
-
-function generateTempPassword(): string {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-  let pwd = "";
-  const bytes = new Uint8Array(12);
-  crypto.getRandomValues(bytes);
-  for (const b of bytes) pwd += chars[b % chars.length];
-  return pwd;
-}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -101,8 +93,10 @@ Deno.serve(async (req) => {
       const checks: [string, string, string][] = [
         ["curriculum_versions", "author_id", "saved curriculum versions"],
         ["curriculum_versions", "created_by_admin", "curriculum versions saved for teachers"],
+        ["curriculum_versions", "edited_by_reviewer", "reviewer-edited curriculum versions"],
         ["official_versions", "set_by", "official-version changes"],
         ["version_comments", "author_id", "version comments"],
+        ["curriculum_section_comments", "author_id", "section feedback comments"],
         ["weekly_plans", "teacher_id", "weekly plans"],
       ];
       for (const [table, column, label] of checks) {
@@ -125,23 +119,21 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ user_id: targetId, deleted: true }), { status: 200, headers: corsHeaders });
     }
 
-    const tempPassword = generateTempPassword();
+    const redirectTo = accountSetupUrl();
 
     if (resetUserId) {
-      const { data: updated, error: resetError } = await adminClient.auth.admin.updateUserById(
-        resetUserId,
-        { password: tempPassword },
-      );
-      if (resetError) throw resetError;
+      const { data, error } = await adminClient.auth.admin.getUserById(resetUserId);
+      if (error) throw error;
+      if (!data.user.email) throw new Error("User has no email address");
+      await sendPasswordSetup(adminClient, data.user.email, redirectTo);
       return new Response(
-        JSON.stringify({ user_id: resetUserId, email: updated.user.email, temp_password: tempPassword }),
+        JSON.stringify({ user_id: resetUserId, email: data.user.email, email_requested: true }),
         { status: 200, headers: corsHeaders }
       );
     }
 
     const { data: newUser, error: createError } = await adminClient.auth.admin.createUser({
       email,
-      password: tempPassword,
       email_confirm: true,
       user_metadata: { full_name },
     });
@@ -152,10 +144,24 @@ Deno.serve(async (req) => {
     const { error: profileUpsertError } = await adminClient
       .from("profiles")
       .upsert({ id: newUser.user.id, email, full_name, role }, { onConflict: "id" });
-    if (profileUpsertError) throw profileUpsertError;
+    if (profileUpsertError) {
+      console.error("Account created, but profile setup failed", profileUpsertError);
+      return new Response(JSON.stringify({
+        user_id: newUser.user.id, email, email_requested: false,
+        email_error: `Profile setup failed: ${profileUpsertError.message}. Check the user's role before sending a reset link.`,
+      }), { status: 200, headers: corsHeaders });
+    }
+
+    let emailError: string | null = null;
+    try {
+      await sendPasswordSetup(adminClient, email, redirectTo);
+    } catch (error) {
+      console.error("Account created, but password setup email request failed", error);
+      emailError = error instanceof Error ? error.message : String(error);
+    }
 
     return new Response(
-      JSON.stringify({ user_id: newUser.user.id, email, temp_password: tempPassword }),
+      JSON.stringify({ user_id: newUser.user.id, email, email_requested: !emailError, email_error: emailError }),
       { status: 200, headers: corsHeaders }
     );
   } catch (err) {

@@ -66,7 +66,7 @@ export default function Shell({ session, profile }) {
 
   async function leaveCurriculum() {
     if (!curriculumSave.current || await curriculumSave.current()) return true
-    if (!window.confirm('The working copy could not be saved. Leave and discard your unsaved changes?')) return false
+    if (!window.confirm('There are unsaved changes or the working copy could not be saved. Leave and discard your unsaved changes?')) return false
     curriculumSave.current?.discard()
     return true
   }

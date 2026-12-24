@@ -13,8 +13,11 @@ Run in this order. Skip steps already done on your project. `01` and `02` reset 
 8. `08_curriculum_review.sql` – adds review submissions and migrates existing non-Official versions to pending (no migration emails)
 9. `09_plans_and_reminders.sql` – adds atomic weekly-plan duplication, notification settings and scheduled reminders.
 10. `10_curriculum_workflow.sql` – restricts review and publication, enables admin draft editing and detects concurrent edits. Existing official curricula remain visible.
+11. `11_curriculum_review_feedback.sql` – adds section feedback and reviewer-edited versions.
 
 On an existing installation, run `10_curriculum_workflow.sql` first, then re-run the updated `09_plans_and_reminders.sql` so review reminders use the new recipients. Deploy the updated frontend together with migration 10: older clients cannot save working copies after the migration. Redeploy `create-user` and `send-notification-email` after migration 10 for the new version attribution.
+
+For this update, run migration 11 before deploying the frontend and redeploy `create-user`, `bulk-create-users`, and `send-notification-email`. Reviewer edits create a new pending version without changing the original; section feedback stays on the version reviewed.
 
 After the migrations, run `supabase/sql/verify_installation.sql` in a new SQL Editor query. It reports `PASS` or `CHECK` for database objects and selected definitions; the smoke tests below are still needed.
 
@@ -30,7 +33,9 @@ supabase functions deploy export-document
 supabase functions deploy send-notification-email
 supabase functions deploy weekly-compliance-report --no-verify-jwt
 ```
-Secrets (`supabase secrets set NAME=value`): `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD`, `CRON_SECRET`, `WEBHOOK_SECRET`, optional `APP_URL`.
+Secrets (`supabase secrets set NAME=value`): `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD`, `CRON_SECRET`, `WEBHOOK_SECRET`, and `APP_URL` (required for account setup and reset emails).
+
+Account emails use **Supabase Auth**, not the Gmail notification webhook. Configure a custom SMTP provider in Supabase Auth for delivery to users outside the project team and sufficient sending limits for bulk uploads. Set `APP_URL` to the HTTPS app URL and allow the resulting URL with `?account_setup=1` in Supabase Auth URL Configuration. Configure the Auth password recovery email template to link to `{{ .ConfirmationURL }}`. New accounts and administrator resets request a recovery email; the recipient chooses their own password. A successful request does not guarantee delivery. If sending fails after account creation, correct the configuration and use Reset password to retry. Reset requests do not invalidate the current password until the recipient changes it.
 
 ## 3. Database webhook (notification emails)
 Database > Webhooks > Create: table `notifications`, event `Insert`, Supabase Edge Function `send-notification-email`, with HTTP header `x-webhook-secret` set to the `WEBHOOK_SECRET` value.
@@ -60,6 +65,8 @@ Deploy the `app/dist` output (Cloudflare). Logo: `app/src/branding.js` (`LOGO_UR
 - Teacher: open the read-only official curriculum, create/edit a working copy, import Word and Markdown, save a version, export Word and PDF, create a weekly plan.
 - Weekly plans: edit or delete a week, duplicate a period, and duplicate your own week with and without reflections. Administrators can edit or delete other teachers' weeks.
 - Department head: compare versions, return or approve a submitted version, including their own. Confirm that stage heads without a department-head assignment cannot approve.
+- Department head and admin: add section feedback, save a reviewer-edited version, then approve it while viewing it; verify the original remains in history and its author can read the feedback. Confirm only an admin can publish.
+- Create users individually and by CSV and reset an existing user's password. Confirm each email link opens the password setup form, expires correctly, and allows sign-in with the new password. Verify failure messages and retry with Reset password.
 - Admin: edit a teacher's working copy, save a new version, submit/approve it, and publish it. Confirm concurrent edits are rejected, and only approved versions can be made official.
 - Teacher and reviewer: submit, return with a comment, resubmit, and approve a version. Confirm courses without a department head notify administrators.
 - Reports: confirm each head sees only their assigned courses and a head's on-demand email is sent only to that head.

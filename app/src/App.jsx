@@ -14,6 +14,12 @@ export default function App() {
 
   const [session, setSession] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [accountSetup, setAccountSetup] = useState(() => new URLSearchParams(window.location.search).get('account_setup') === '1')
+  const [setupLinkError] = useState(() => {
+    const hash = new URLSearchParams(window.location.hash.slice(1))
+    const query = new URLSearchParams(window.location.search)
+    return hash.get('error_description') || hash.get('error') || query.get('error_description') || query.get('error')
+  })
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -51,11 +57,50 @@ export default function App() {
 
   if (loading) return <p className="loading-screen">Loading…</p>
 
+  if (accountSetup) return <PasswordSetup session={session} linkError={setupLinkError} onDone={() => {
+    const url = new URL(window.location.href)
+    url.searchParams.delete('account_setup')
+    url.hash = ''
+    window.history.replaceState(null, '', url.toString())
+    setAccountSetup(false)
+  }} />
+
   return session ? (
     <ProfileGate session={session} profile={profile} profileError={profileError} />
   ) : (
     <Login />
   )
+}
+
+function PasswordSetup({ session, linkError, onDone }) {
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState(null)
+
+  async function submit(e) {
+    e.preventDefault()
+    if (password.length < 8) { setError('Password must be at least 8 characters.'); return }
+    if (password !== confirm) { setError('Passwords do not match.'); return }
+    setSaving(true)
+    const { error } = await supabase.auth.updateUser({ password })
+    setSaving(false)
+    if (error) setError(error.message)
+    else onDone()
+  }
+
+  return <div className="login-container">
+    <h1 className="login-title">Set your password</h1>
+    {linkError || !session ? <>
+      <p className="error">{linkError || 'This link is invalid or has expired. Ask an administrator to send another.'}</p>
+      <button onClick={onDone}>Return to sign in</button>
+    </> : <form className="login-form" onSubmit={submit}>
+      <label>New password<input type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} required /></label>
+      <label>Confirm password<input type="password" autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)} required /></label>
+      {error && <p className="error">{error}</p>}
+      <button disabled={saving}>{saving ? 'Saving…' : 'Set password'}</button>
+    </form>}
+  </div>
 }
 
 function Login() {

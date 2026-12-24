@@ -67,8 +67,8 @@ export default function UsersManager({ departments, courses, grades, currentUser
         full_name: newFullName,
         role: newRole,
       })
-      setJustCreated({ email: result.email, temp_password: result.temp_password })
-      toast('User created')
+      setJustCreated({ email: result.email, emailError: result.email_error })
+      toast(result.email_error ? 'User created; email setup needs attention' : 'User created; password setup email requested', result.email_error ? 'error' : undefined)
       setNewEmail(''); setNewFullName(''); setNewRole('teacher')
       reload()
     } catch (err) {
@@ -99,11 +99,11 @@ export default function UsersManager({ departments, courses, grades, currentUser
   }
 
   async function handleResetPassword(user) {
-    if (!window.confirm(`Generate a new temporary password for ${user.email}? Their current password will stop working.`)) return
+    if (!window.confirm(`Send a password reset link to ${user.email}? Their existing password remains valid until they change it.`)) return
     try {
       const result = await callEdgeFunctionJson('create-user', { action: 'reset_password', user_id: user.id })
-      setJustCreated({ email: result.email, temp_password: result.temp_password, reset: true })
-      toast('Temporary password generated')
+      setJustCreated({ email: result.email, reset: true })
+      toast('Password reset email requested')
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (err) {
       toast(err.message, 'error')
@@ -178,9 +178,10 @@ export default function UsersManager({ departments, courses, grades, currentUser
         {createError && <p className="error">{createError}</p>}
         {justCreated && (
           <div className="temp-password-box">
-            <strong>{justCreated.reset ? 'Password reset.' : 'Account created.'}</strong> Share this temporary password with {justCreated.email} — it is only shown once:
-            <div className="temp-password-value">{justCreated.temp_password}</div>
-            <span className="muted">They can change it after signing in via “Change password”.</span>
+            <strong>{justCreated.reset ? 'Password reset requested.' : 'Account created.'}</strong>{' '}
+            {justCreated.emailError
+              ? <span className="error">Email not requested: {justCreated.emailError} Use Reset password after correcting the problem.</span>
+              : <>Supabase accepted a password setup email request for {justCreated.email}. Delivery depends on your Auth email configuration.</>}
           </div>
         )}
       </div>

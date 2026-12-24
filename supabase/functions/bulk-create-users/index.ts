@@ -10,11 +10,12 @@
 //
 // Existing users (matched by email) are UPDATED (name, role, and their
 // course assignments are fully replaced by what's in the row).
-// New users are CREATED with a random temp password. A row that fails
+// New users are CREATED and sent a password setup link. A row that fails
 // validation is skipped — the rest of the file still processes — and
 // every row's outcome is returned in the results summary.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { accountSetupUrl, sendPasswordSetup } from "../_shared/accountEmail.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -23,15 +24,6 @@ const corsHeaders = {
 };
 
 const VALID_STAGES = ["kindergarten", "elementary", "middle", "high"];
-
-function generateTempPassword(): string {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-  let pwd = "";
-  const bytes = new Uint8Array(12);
-  crypto.getRandomValues(bytes);
-  for (const b of bytes) pwd += chars[b % chars.length];
-  return pwd;
-}
 
 function resolveRole(roleRaw: string, stageRaw: string): string {
   const role = (roleRaw ?? "").trim().toLowerCase();
@@ -95,6 +87,7 @@ Deno.serve(async (req) => {
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
     );
+    const redirectTo = accountSetupUrl();
 
     // Build "department/grade" -> course id lookup, once. Electives use "department/elective name".
     const [{ data: depts }, { data: grades }, { data: courses }] = await Promise.all([
@@ -124,6 +117,7 @@ Deno.serve(async (req) => {
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
       const rowNum = i + 2; // +2: 1-indexed plus header row
+      let createdUserId: string | null = null;
 
       try {
         const fullName = (row.full_name ?? "").trim();
@@ -142,7 +136,6 @@ Deno.serve(async (req) => {
           .maybeSingle();
 
         let userId: string;
-        let tempPassword: string | null = null;
         let status: string;
 
         if (existingProfile) {
@@ -154,23 +147,24 @@ Deno.serve(async (req) => {
           if (updateError) throw updateError;
           status = "updated";
         } else {
-          tempPassword = generateTempPassword();
           const { data: newUser, error: createError } = await adminClient.auth.admin.createUser({
             email,
-            password: tempPassword,
             email_confirm: true,
             user_metadata: { full_name: fullName },
           });
           if (createError) throw createError;
           userId = newUser.user.id;
+          createdUserId = userId;
           if (role !== "teacher") {
-            await adminClient.from("profiles").update({ role }).eq("id", userId);
+            const { error: roleError } = await adminClient.from("profiles").update({ role }).eq("id", userId);
+            if (roleError) throw roleError;
           }
           status = "created";
         }
 
         // Replace course assignments with what's in this row.
-        await adminClient.from("course_assignments").delete().eq("user_id", userId);
+        const { error: deleteError } = await adminClient.from("course_assignments").delete().eq("user_id", userId);
+        if (deleteError) throw deleteError;
         const rowsToInsert = [
           ...(role === "teacher" || role === "auditor"
             ? courseIds.map(course_id => ({ user_id: userId, course_id, kind: role }))
@@ -185,9 +179,21 @@ Deno.serve(async (req) => {
           if (assignError) throw assignError;
         }
 
-        results.push({ row: rowNum, email, status, temp_password: tempPassword });
+        let emailError: string | null = null;
+        if (status === "created") {
+          try {
+            await sendPasswordSetup(adminClient, email, redirectTo);
+          } catch (error) {
+            console.error("Account created, but password setup email request failed", error);
+            emailError = error instanceof Error ? error.message : String(error);
+          }
+        }
+        results.push({ row: rowNum, email, status, email_requested: status === "created" && !emailError, email_error: emailError });
       } catch (err) {
-        results.push({ row: rowNum, email: row.email ?? "", status: "skipped", error: String(err.message ?? err) });
+        results.push({
+          row: rowNum, email: row.email ?? "", status: createdUserId ? "created" : "skipped",
+          error: `${createdUserId ? "Account created, but setup is incomplete and no email was requested. " : ""}${String(err.message ?? err)}`,
+        });
       }
     }
 
